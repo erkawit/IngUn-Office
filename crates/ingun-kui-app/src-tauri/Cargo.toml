@@ -1,0 +1,22 @@
+[package]
+name = "ingun-kui"
+description = "IngUn Kui (คุย) — Standalone PowerPoint + Canva + PDF Studio (Rust + Tauri v2)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lib]
+name = "ingun_kui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ingun-thai = { path = "../../ingun-thai" }
+ingun-core = { path = "../../ingun-core" }
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"

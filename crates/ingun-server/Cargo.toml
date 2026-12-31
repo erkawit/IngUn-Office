@@ -1,0 +1,22 @@
+[package]
+name = "ingun-server"
+description = "Product website, Webboard, Admin backend, Feedback inbox, and Update API for IngUn Office"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+ingun-core = { path = "../ingun-core" }
+ingun-thai = { path = "../ingun-thai" }
+base64 = "0.22"
+axum = "0.8"
+tokio.workspace = true
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+sha2 = "0.10"
+anyhow.workspace = true

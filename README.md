@@ -18,10 +18,10 @@
 ```text
 IngUn-Office/
 ├── crates/
-│   ├── ingun-thai/          # Trie dictionary อ้างอิงราชบัณฑิตยสถาน + DP Thai segmenter (TCC-safe) + จัดคำกระจายแบบไทย
-│   ├── ingun-core/          # Parser/Writer .docx/.xlsx/.pptx/.sql + PDF export/inspect + ตรวจจับต้นทาง + legacy binary inspector
+│   ├── ingun-thai/          # ตัดคำไทยด้วยพจนานุกรม ICU (Unicode ICU4X) + รายการคำ ORST ที่เพิ่มเองได้ + จัดคำกระจายแบบไทย
+│   ├── ingun-core/          # Parser/Writer .docx (เก็บไฟล์ต้นฉบับ Word ไว้ครบ) /.xlsx/.pptx/.sql + PDF export/inspect + ตรวจจับต้นทาง + legacy binary inspector
 │   ├── ingun-kid-engine/    # เอนจินคำนวณสูตร Excel 50+ ฟังก์ชัน + BAHTTEXT ภาษาไทย + cycle detection
-│   ├── ingun-server/        # Axum + SQLite: เว็บผลิตภัณฑ์, เว็บบอร์ดชุมชน, หลังบ้าน Admin, Feedback API, Update API
+│   ├── ingun-server/        # Axum + SQLite: เว็บผลิตภัณฑ์, เว็บบอร์ดชุมชน, หลังบ้าน Admin, Feedback API, Update API, IngUn Kean บนเว็บ (/kean/ + /api/kean/*)
 │   └── ingun-office-app/    # แอปหลัก Tauri v2 (Win/Mac/Linux/Android) รวม Office/Kean/Kid/Kui ในหนึ่งเดียว
 ├── assets/logos/            # โลโก้ต้นฉบับครบทั้ง 4 ตัว
 └── ingun-soft-tech-integration/ # แพ็กเกจสำหรับนำเข้าหมวด "แอพพลิเคชั่น" ของเว็บบริษัท ingun-soft-tech
@@ -32,6 +32,22 @@ IngUn-Office/
 - **รองรับอ่าน/เขียนโดยตรง (Native Read/Write):** `.docx`, `.docm`, `.dotx`, `.dotm`, `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, `.sql`, `.csv`, `.pptx`, `.pptm`, `.potx`, `.potm`, `.ppsx`, `.ppsm`
 - **PDF (ส่งออก + ตรวจสอบต้นทาง + แก้ไขบล็อกข้อความ):** `.pdf` (ทั้ง 3 โปรแกรมส่งออก PDF พร้อม Metadata & XMP + `/IngUnSource` สำหรับแก้ไขย้อนกลับ, IngUn Kui ตรวจจับได้ว่าเคยสร้างจาก Microsoft Word, Excel, PowerPoint, IngUn Kean, IngUn Kid หรือ IngUn Kui)
 - **ไฟล์ไบนารีรุ่นเก่า (ตรวจสอบโครงสร้างหัวไฟล์ & แนะนำการแปลง):** `.doc`, `.xls`, `.xlsb`, `.ppt`, `.mdb` (ตรวจ OLE2/CFB, BIFF12 ZIP, Jet/ACE DB พร้อมดึงข้อความเบื้องต้น)
+
+## ไฟล์ Word และภาษาไทย (สิ่งที่ระบบทำ)
+
+- **เปิดแล้วบันทึกไฟล์จาก Microsoft Word:** ระบบเก็บไฟล์ต้นฉบับไว้ ตอนบันทึกจะคัดลอกทุกส่วนของไฟล์เดิม (สไตล์ หัวกระดาษ/ท้ายกระดาษ ลำดับเลข ตั้งค่าหน้า ตราครุฑและรูปลอย) และเขียนใหม่เฉพาะย่อหน้า ตาราง หรือช่องตารางที่ถูกแก้ ย่อหน้าที่ไม่ได้แตะจะเหมือนต้นฉบับทุกไบต์ (`crates/ingun-core/src/docx_write.rs`)
+- **เอกสารใหม่:** เขียนไฟล์ .docx ครบ ตัวหนา/เอียง/ขีดเส้นใต้ สี ขนาด ฟอนต์ แท็บ รูป ตารางรวมเซลล์ ระยะขอบ และค่าเริ่มต้นภาษาไทย (TH SarabunPSK 16 pt, `w:lang w:bidi="th-TH"`)
+- **การจัดแนว:** `thaiDistribute` (กระจายแบบไทย), `distribute`, `both` (เต็มแนว), ซ้าย กลาง ขวา บันทึกตรงตามที่ Word ใช้
+- **ตัดคำไทยบนหน้าจอ:** `ui/thai-layout.js` ใส่เครื่องหมายรอยต่อคำ (U+200B) ด้วยตัวตัดคำ ICU ของเว็บวิวเอง และตั้ง `word-break: keep-all` ทำให้ขึ้นบรรทัดใหม่ตรงรอยต่อคำเท่านั้นทุกระบบ (เครื่องหมายนี้ไม่ถูกบันทึกลงไฟล์)
+- **กระจายแบบไทยบนหน้าจอ:** ทุกบรรทัดยกเว้นบรรทัดสุดท้าย เติมช่องว่างเฉลี่ยทุกตัวอักษรให้ชนขอบขวาแบบ Word
+- **ฟอนต์:** ถ้าเครื่องไม่มี TH SarabunPSK / TH SarabunIT๙ ตำแหน่งตัดบรรทัดบนจอจะต่างจาก Word (แอปแจ้งเตือน) ไฟล์ที่บันทึกยังใช้ฟอนต์เดิม
+- **เพิ่มคำศัพท์เอง:** เพิ่มคำใน `crates/ingun-thai/data/thai_words.txt` เพื่อให้คำนั้นไม่ถูกตัดแยก
+
+## ระบบที่รองรับ
+
+แอปทั้ง 4 ตัวบิลด์ได้บน Windows, macOS, Linux และ Android (Tauri v2) บันทึกไฟล์ลงโฟลเดอร์ Downloads (หรือ Documents / โฟลเดอร์ของแอปบน Android) โดยไม่ทับไฟล์เดิม สั่งพิมพ์เปิด PDF ในโปรแกรมอ่าน PDF ของเครื่อง
+
+**IngUn Kean บนเว็บ:** `cargo run -p ingun-server` แล้วเปิด `http://localhost:8787/kean/` เบราว์เซอร์จะเรียกใช้ตัวประมวลผลเอกสารชุดเดียวกับแอปผ่าน `/api/kean/*` (ประมวลผลในหน่วยความจำ ไม่เก็บไฟล์)
 
 ## วิธีรันและทดสอบ
 

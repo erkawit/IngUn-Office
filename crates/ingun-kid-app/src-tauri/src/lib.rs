@@ -1,0 +1,22 @@
+mod commands;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            commands::get_app_info,
+            commands::kid_recalculate,
+            commands::kid_list_functions,
+            commands::kid_export_xlsx,
+            commands::kid_import_xlsx,
+            commands::kid_import_sql,
+            commands::kid_export_sql,
+            commands::kid_export_pdf,
+            commands::kid_print_pdf,
+            commands::kid_save_file_dialog,
+            commands::thai_segment,
+            commands::legacy_inspect_base64,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running IngUn Kid");
+}

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <title>IngUn Office — ชุดโปรแกรมจัดการเอกสารสำนักงานภาษาไทยโดย IngUn Soft Tech</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="trialBanner" class="trial-banner">
+    กำลังเปิดให้ทดลองใช้งานฟรีครบทั้ง 3 โปรแกรม (IngUn Kean, IngUn Kid, IngUn Kui) จนกว่าจะมีการแจ้งเปลี่ยนเป็นชำระเงิน
+  </div>
+  <nav class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="/assets/ingun-office.png" alt="IngUn Office" />
+        <span>IngUn Office</span>
+      </a>
+      <div class="nav-links">
+        <a class="active" href="/">หน้าแรก</a>
+        <a href="#apps">โปรแกรมทั้ง 3</a>
+        <a href="#pricing">ราคา</a>
+        <a href="#updates">อัปเดต</a>
+        <a href="/webboard.html">เว็บบอร์ด</a>
+        <a href="/admin.html">หลังบ้าน Admin</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="badge">หมวดแอพพลิเคชั่น • IngUn Soft Tech</span>
+        <h1>ชุดโปรแกรมสำนักงาน<br />น่ารัก เบา เร็ว เพื่อภาษาไทยเต็มรูปแบบ</h1>
+        <p class="lead">
+          รวม <strong>IngUn Kean (เขียน)</strong>, <strong>IngUn Kid (คิด)</strong> และ <strong>IngUn Kui (คุย)</strong>
+          ไว้ในตัวเดียวผ่าน <strong>IngUn Office</strong> — พัฒนาหลักด้วยภาษา <strong>Rust</strong>
+          ตัดคำไทยตามพจนานุกรมราชบัณฑิตยสถาน รองรับจัดคำกระจายแบบไทย และส่งออก/แก้ไข PDF อย่างละเอียด
+        </p>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="#download">ติดตั้ง IngUn Office (Installer &amp; Updater)</a>
+          <a class="btn btn-secondary" href="/webboard.html">เข้าเว็บบอร์ด / แจ้งปัญหา</a>
+        </div>
+        <div class="os-row">
+          <span class="os-pill">Windows</span>
+          <span class="os-pill">macOS</span>
+          <span class="os-pill">Linux</span>
+          <span class="os-pill">Android</span>
+          <span class="os-pill">Rust Core + Tauri v2</span>
+        </div>
+      </div>
+      <div class="mascot-card">
+        <img class="mascot-main" src="/assets/ingun-office.png" alt="IngUn Office Logo" />
+        <div><strong>IngUn Office Hub &amp; Updater</strong></div>
+        <div style="color:#64748b;font-size:0.9rem;">เลือกติดตั้งทั้งหมด หรือเลือกเฉพาะโปรแกรมที่ต้องการได้</div>
+        <div class="mini-logos">
+          <div class="mini-logo">
+            <img src="/assets/ingun-kean.png" alt="IngUn Kean" />
+            <span style="color:var(--kean);">Kean (เขียน)</span>
+          </div>
+          <div class="mini-logo">
+            <img src="/assets/ingun-kid.png" alt="IngUn Kid" />
+            <span style="color:var(--kid);">Kid (คิด)</span>
+          </div>
+          <div class="mini-logo">
+            <img src="/assets/ingun-kui.png" alt="IngUn Kui" />
+            <span style="color:var(--kui);">Kui (คุย)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section id="apps" class="section">
+    <div class="container">
+      <div class="section-title">
+        <span class="badge blue">ครบทุกงานสำนักงาน</span>
+        <h2>3 โปรแกรมหลักภายใน IngUn Office</h2>
+        <p style="color:var(--muted);">ทุกโปรแกรมรองรับการอ่านภาษาไทยเต็มที่ ตัดคำตามพจนานุกรมราชบัณฑิตยสถาน และส่งออก PDF ได้</p>
+      </div>
+      <div class="cards-3" id="appsGrid">
+        <div class="card app-card">
+          <img src="/assets/ingun-kean.png" alt="IngUn Kean" />
+          <h3>IngUn Kean (เขียน)</h3>
+          <p style="color:var(--muted);">ทำงานเทียบเท่า Microsoft Word ดีไซน์น่ารัก ใช้งานสะดวก เน้นตัดคำไทยและจัดคำกระจายแบบไทย (<code>thaiDistribute</code>)</p>
+          <div class="ext-list">
+            <span class="ext-chip">.doc</span><span class="ext-chip">.docx</span><span class="ext-chip">.docm</span><span class="ext-chip">.dotx</span><span class="ext-chip">.dotm</span><span class="ext-chip">.pdf</span>
+          </div>
+        </div>
+        <div class="card app-card">
+          <img src="/assets/ingun-kid.png" alt="IngUn Kid" />
+          <h3>IngUn Kid (คิด)</h3>
+          <p style="color:var(--muted);">ทำงานเทียบเท่า Microsoft Excel รองรับสูตรและฟังก์ชันคำนวณครบครัน รวมถึง <code>BAHTTEXT</code> และนำเข้า/ส่งออก SQL</p>
+          <div class="ext-list">
+            <span class="ext-chip">.mdb</span><span class="ext-chip">.sql</span><span class="ext-chip">.xls</span><span class="ext-chip">.xlsx</span><span class="ext-chip">.xlsb</span><span class="ext-chip">.xlsm</span><span class="ext-chip">.xltx</span><span class="ext-chip">.xltm</span>
+          </div>
+        </div>
+        <div class="card app-card">
+          <img src="/assets/ingun-kui.png" alt="IngUn Kui" />
+          <h3>IngUn Kui (คุย)</h3>
+          <p style="color:var(--muted);">สร้าง Presentation สไตล์ Canva + PowerPoint พร้อมแก้ไข PDF ละเอียด และตรวจจับต้นทาง Word/Excel/PPT/Kean/Kid/Kui</p>
+          <div class="ext-list">
+            <span class="ext-chip">.ppt</span><span class="ext-chip">.pptx</span><span class="ext-chip">.pptm</span><span class="ext-chip">.potx</span><span class="ext-chip">.potm</span><span class="ext-chip">.ppsx</span><span class="ext-chip">.ppsm</span><span class="ext-chip">.pdf</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing" class="section" style="background:#fff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">
+    <div class="container">
+      <div class="section-title">
+        <span class="badge green">ซื้อขาด อัปเดตตลอดชีพ</span>
+        <h2>ราคาเดียว คุ้มค่า ไม่มีรายเดือน</h2>
+        <p id="pricingNotice" style="color:var(--muted);">ช่วงแรกเปิดให้ทดลองใช้งานฟรีทุกโปรแกรม จนกว่าจะมีประกาศเปลี่ยนเป็นชำระเงิน</p>
+      </div>
+      <div class="pricing-grid">
+        <div class="card price-card">
+          <span class="badge blue">แยกซื้อรายโปรแกรม</span>
+          <div class="price-num"><span id="singlePrice">459</span> <small>บาท / โปรแกรม</small></div>
+          <p style="color:var(--muted);">เลือกเฉพาะ Kean, Kid หรือ Kui ที่เหมาะกับงานของคุณ</p>
+          <ul class="check-list">
+            <li>ซื้อขาดครั้งเดียว ใช้งานได้ตลอด</li>
+            <li>รับการอัปเดตผ่าน IngUn Office Updater ตลอดชีพ</li>
+            <li>รองรับ Windows, macOS, Linux และ Android</li>
+            <li>ส่งออกไฟล์ PDF และตัดคำไทยราชบัณฑิตยสถาน</li>
+          </ul>
+        </div>
+        <div class="card price-card featured">
+          <span class="badge orange">แนะนำ • ประหยัด <span id="savingsPrice">287</span> บาท</span>
+          <div class="price-num"><span id="bundlePrice">1,090</span> <small>บาท / ครบทั้ง 3 โปรแกรม</small></div>
+          <p style="color:var(--muted);">ได้ครบทั้ง IngUn Kean + IngUn Kid + IngUn Kui ในชุดเดียว</p>
+          <ul class="check-list">
+            <li>ครบทั้งงานเอกสาร คำนวณฐานข้อมูล และสไลด์/PDF</li>
+            <li>ซื้อขาดครั้งเดียว อัปเดตฟรีตลอดชีพ</li>
+            <li>ส่งข้อเสนอแนะและแจ้งปัญหาจากในตัวโปรแกรมได้ทันที</li>
+            <li>เปิดทดลองใช้ฟรีในช่วงเปิดตัว</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download" class="section">
+    <div class="container">
+      <div class="card" style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:24px;align-items:center;">
+        <div>
+          <span class="badge">ตัวติดตั้งหลัก • App #4</span>
+          <h2 style="margin:8px 0;">IngUn Office (Installer &amp; Updater)</h2>
+          <p style="color:var(--muted);">
+            ตัวติดตั้งและศูนย์อัปเดตกลางสำหรับชุดโปรแกรม IngUn Office ช่วยแจ้งเตือนเวอร์ชันใหม่ แสดงรายละเอียดการแก้ไข
+            ให้เลือกติดตั้งทั้งหมดหรือแยกเป็นรายโปรแกรม และส่งรายงานปัญหา/คำแนะนำไปยังทีมงานหลังบ้านได้โดยตรง
+          </p>
+          <div class="btn-row">
+            <a class="btn btn-primary" href="https://github.com/erkawit/IngUn-Office" target="_blank" rel="noopener">เปิด GitHub IngUn-Office</a>
+            <a class="btn btn-secondary" href="/webboard.html">แจ้งปัญหา / เสนอปรับปรุง</a>
+          </div>
+        </div>
+        <div style="background:#f8fafc;border-radius:16px;padding:18px;border:1px solid var(--border);">
+          <strong>เวอร์ชันล่าสุด: <span id="latestVersion">v0.1.0</span></strong>
+          <ul class="check-list" style="font-size:0.93rem;">
+            <li>ตรวจจับอัปเดตอัตโนมัติจาก API นี้</li>
+            <li>เลือกติดตั้ง Kean / Kid / Kui แยกได้</li>
+            <li>ระบบ Feedback เชื่อมต่อ Admin Backend</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="updates" class="section">
+    <div class="container">
+      <div class="section-title">
+        <span class="badge">บันทึกการอัปเดตระบบ</span>
+        <h2>ความคืบหน้าและเวอร์ชันล่าสุด</h2>
+      </div>
+      <div id="releasesList"></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;">
+      <div>
+        <strong>IngUn Soft Tech — IngUn Office Suite</strong><br />
+        อ้างอิงหลักเกณฑ์ตัดคำไทย: <a href="https://dictionary.orst.go.th/" target="_blank" rel="noopener" style="text-decoration:underline;">พจนานุกรมราชบัณฑิตยสถาน</a>
+      </div>
+      <div>
+        <a href="/webboard.html">เว็บบอร์ด</a> •
+        <a href="/admin.html">หลังบ้าน Admin</a> •
+        <a href="https://github.com/erkawit/IngUn-Office" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

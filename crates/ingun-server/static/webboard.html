@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <title>เว็บบอร์ดชุมชน &amp; แจ้งปัญหา — IngUn Office</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="/assets/ingun-office.png" alt="IngUn Office" />
+        <span>IngUn Office</span>
+      </a>
+      <div class="nav-links">
+        <a href="/">หน้าแรก</a>
+        <a class="active" href="/webboard.html">เว็บบอร์ด</a>
+        <a href="/admin.html">หลังบ้าน Admin</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container section">
+    <div class="toolbar">
+      <div>
+        <span class="badge official">ชุมชนอย่างเป็นทางการ</span>
+        <h1 style="font-size:2rem;margin:6px 0 4px;">เว็บบอร์ดพูดคุย แจ้งปัญหา และติดตามอัปเดต</h1>
+        <p style="color:var(--muted);margin:0;">ทุกกระทู้มีป้ายยืนยันเมื่อทีมงาน IngUn Soft Tech เข้ามาตอบกลับหรือแก้ไขแล้ว</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="openNewPostModal()">+ ตั้งกระทู้ / แจ้งปัญหา</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;" id="boardTabs">
+        <button class="tab-btn active" data-cat="all">ทั้งหมด</button>
+        <button class="tab-btn" data-cat="update">ประกาศอัปเดต</button>
+        <button class="tab-btn" data-cat="qa">ถาม-ตอบ</button>
+        <button class="tab-btn" data-cat="bug">แจ้งปัญหา</button>
+        <button class="tab-btn" data-cat="suggestion">เสนอปรับปรุง</button>
+      </div>
+      <div style="min-width:240px;">
+        <input id="boardSearch" type="search" placeholder="ค้นหากระทู้..." />
+      </div>
+    </div>
+
+    <div id="boardPosts"></div>
+  </main>
+
+  <!-- Create Post Modal -->
+  <div id="newPostModal" class="modal-backdrop">
+    <div class="modal">
+      <h2 style="margin-top:0;">ตั้งกระทู้ใหม่ / แจ้งปัญหา</h2>
+      <form id="newPostForm">
+        <div class="grid-2">
+          <div>
+            <label>หมวดหมู่</label>
+            <select name="category">
+              <option value="qa">ถาม-ตอบการใช้งาน</option>
+              <option value="bug">แจ้งปัญหา / ข้อผิดพลาด</option>
+              <option value="suggestion">เสนอแนะปรับปรุง</option>
+            </select>
+          </div>
+          <div>
+            <label>โปรแกรมที่เกี่ยวข้อง</label>
+            <select name="app">
+              <option value="office">IngUn Office (ตัวติดตั้ง/อัปเดต)</option>
+              <option value="kean">IngUn Kean (เขียน)</option>
+              <option value="kid">IngUn Kid (คิด)</option>
+              <option value="kui">IngUn Kui (คุย / PDF)</option>
+            </select>
+          </div>
+        </div>
+        <label>ชื่อผู้โพสต์</label>
+        <input name="author_name" placeholder="เช่น คุณสมหญิง" required />
+        <label>หัวข้อ</label>
+        <input name="title" placeholder="สรุปปัญหาหรือคำถามสั้นๆ" required />
+        <label>รายละเอียด</label>
+        <textarea name="body" placeholder="อธิบายขั้นตอนที่พบปัญหา หรือรายละเอียดข้อเสนอแนะ..." required></textarea>
+        <div class="btn-row" style="margin-top:16px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" onclick="closeModals()">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">โพสต์กระทู้</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Thread Modal -->
+  <div id="threadModal" class="modal-backdrop">
+    <div class="modal">
+      <div id="threadContent"></div>
+      <form id="replyForm" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px;">
+        <label>ชื่อผู้ตอบกลับ</label>
+        <input name="author_name" placeholder="ชื่อของคุณ" required />
+        <label>ตอบกลับในกระทู้นี้</label>
+        <textarea name="body" placeholder="พิมพ์ข้อความแลกเปลี่ยนความคิดเห็น..." required></textarea>
+        <div class="btn-row" style="margin-top:12px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" onclick="closeModals()">ปิด</button>
+          <button type="submit" class="btn btn-primary">ส่งคำตอบ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

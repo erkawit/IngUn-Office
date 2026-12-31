@@ -1,0 +1,13 @@
+[package]
+name = "ingun-thai"
+description = "Thai word segmentation (ORST-aligned dictionary + TCC syllable-safe DP) and Thai distributed justification for IngUn Office"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+# Unicode ICU4X word segmenter (unicode-org/icu4x). Its built-in Thai dictionary
+# replaces the 711-word list as the main source of Thai word boundaries.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }

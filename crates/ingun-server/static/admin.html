@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <title>ระบบหลังบ้านผู้ดูแล (Admin) — IngUn Office</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="/assets/ingun-office.png" alt="IngUn Office" />
+        <span>IngUn Office Admin</span>
+      </a>
+      <div class="nav-links">
+        <a href="/">หน้าแรก</a>
+        <a href="/webboard.html">เว็บบอร์ด</a>
+        <a class="active" href="/admin.html">หลังบ้าน Admin</a>
+        <button id="logoutBtn" class="btn btn-secondary btn-sm hidden" onclick="adminLogout()">ออกจากระบบ</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container section">
+    <div id="adminLoginCard" class="card" style="max-width:440px;margin:40px auto;">
+      <span class="badge official">พื้นที่ผู้ดูแลระบบ</span>
+      <h2 style="margin:10px 0 4px;">เข้าสู่ระบบหลังบ้าน IngUn Office</h2>
+      <p style="color:var(--muted);font-size:0.92rem;">สำหรับตรวจสอบรายงานปัญหา ตอบกลับเว็บบอร์ดอย่างเป็นทางการ และประกาศอัปเดตเวอร์ชันใหม่</p>
+      <form id="adminLoginForm">
+        <label>ชื่อผู้ใช้</label>
+        <input name="username" value="admin" required />
+        <label>รหัสผ่าน</label>
+        <input name="password" type="password" placeholder="รหัสผ่านผู้ดูแล (ค่าเริ่มต้น dev: ingun2026)" required />
+        <p id="loginError" style="color:var(--danger);font-size:0.9rem;"></p>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+
+    <div id="adminDashboard" class="hidden">
+      <h1 style="font-size:1.9rem;margin:0 0 18px;">ศูนย์ควบคุมผลิตภัณฑ์ IngUn Office</h1>
+      <div class="kpi-grid" id="adminKpis"></div>
+
+      <div class="grid-2" style="margin-bottom:24px;">
+        <div class="card">
+          <h3 style="margin-top:0;">ตั้งค่าการทดลองใช้ / ราคา</h3>
+          <form id="settingsForm">
+            <label style="display:flex;align-items:center;gap:8px;">
+              <input type="checkbox" name="trial_active" style="width:auto;" />
+              เปิดช่วงทดลองใช้งานฟรี (Free Trial Mode)
+            </label>
+            <div class="grid-2">
+              <div>
+                <label>ราคาเดี่ยว (บาท)</label>
+                <input name="single_app_thb" type="number" required />
+              </div>
+              <div>
+                <label>ราคาชุด 3 โปรแกรม (บาท)</label>
+                <input name="bundle_all_three_thb" type="number" required />
+              </div>
+            </div>
+            <label>ข้อความประกาศหน้าเว็บ</label>
+            <textarea name="trial_notice_th"></textarea>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">บันทึกการตั้งค่า</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">ประกาศอัปเดตเวอร์ชันใหม่ (ส่งไปยัง Updater ทันที)</h3>
+          <form id="releaseForm">
+            <div class="grid-2">
+              <div>
+                <label>เวอร์ชัน</label>
+                <input name="version" placeholder="เช่น 0.2.0" required />
+              </div>
+              <div>
+                <label>โปรแกรม</label>
+                <input name="app" value="IngUn Office Suite" required />
+              </div>
+            </div>
+            <label>หัวข้อการอัปเดต</label>
+            <input name="title" placeholder="เช่น เพิ่มเทมเพลตไทยและปรับปรุงความเร็ว PDF" required />
+            <label>สรุปสั้น</label>
+            <input name="summary" placeholder="คำอธิบายสั้นสำหรับแจ้งเตือนใน Updater" required />
+            <label>รายการแก้ไข (1 บรรทัดต่อ 1 รายการ)</label>
+            <textarea name="notes" placeholder="แก้ไขการตัดคำไทยในตาราง&#10;เพิ่มแม่แบบใบเสร็จใน IngUn Kid" required></textarea>
+            <label>ลิงก์ดาวน์โหลด</label>
+            <input name="download_url" value="https://github.com/erkawit/IngUn-Office/releases" required />
+            <button type="submit" class="btn btn-success btn-sm" style="margin-top:10px;">เผยแพร่อัปเดตและโพสต์ลงเว็บบอร์ด</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:24px;">
+        <h3 style="margin-top:0;">รายงานปัญหาและข้อเสนอแนะจาก IngUn Office Updater</h3>
+        <div id="adminTickets"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">ตอบกลับเว็บบอร์ดในนามทีมงาน (Official Staff Badge)</h3>
+        <div id="adminPosts"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

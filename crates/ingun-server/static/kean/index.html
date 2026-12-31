@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <title>IngUn Kean (เขียน)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ================================================================
+       1. MICROSOFT WORD-STYLE START / HOME SCREEN (shown on launch!)
+       ================================================================ -->
+  <div class="start-screen" id="startScreen">
+    <aside class="start-sidebar">
+      <div class="start-brand">
+        <img src="assets/logo.png" alt="IngUn Kean" />
+        <span>IngUn Kean</span>
+      </div>
+      <nav class="start-nav">
+        <button class="snav-btn active" data-snav="home">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+          <span>หน้าแรก</span>
+        </button>
+        <button class="snav-btn" data-snav="new">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 11v6M9 14h6"/></svg>
+          <span>สร้างใหม่</span>
+        </button>
+        <button class="snav-btn" data-snav="open">
+          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span>เปิดไฟล์</span>
+        </button>
+      </nav>
+      <div class="start-nav-bottom">
+        <button class="snav-btn sm" id="startBtnAccount">บัญชี (IngUn Account)</button>
+        <button class="snav-btn sm" id="startBtnSarabun">ระเบียบงานสารบรรณ</button>
+        <button class="snav-btn sm" id="startBtnShortcuts">คีย์ลัด &amp; ตัวเลือก</button>
+      </div>
+    </aside>
+
+    <main class="start-main">
+      <div class="start-topbar">
+        <span class="start-app-title">IngUn Kean (เขียน)</span>
+        <div class="start-top-right">
+          <button class="start-signin-btn" id="startSignInBtn">ลงชื่อเข้าใช้</button>
+        </div>
+      </div>
+
+      <h1 class="start-greeting" id="startGreeting">สวัสดีตอนบ่าย</h1>
+
+      <section class="start-section">
+        <div class="start-sec-head">
+          <h2>สร้างใหม่</h2>
+          <button class="link-btn" id="btnShowAllTemplates">แม่แบบทั้งหมด →</button>
+        </div>
+        <div class="tpl-grid">
+          <button class="tpl-card blank" data-tpl="blank">
+            <div class="tpl-thumb blank-page"></div>
+            <span>เอกสารเปล่า</span>
+          </button>
+          <button class="tpl-card" data-tpl="memo">
+            <div class="tpl-thumb memo-prev">
+              <div class="garuda-dot">ครุฑ 1.5</div>
+              <b>บันทึกข้อความ</b>
+              <i></i><i></i><i></i>
+            </div>
+            <span>บันทึกข้อความ (งานสารบรรณ)</span>
+          </button>
+          <button class="tpl-card" data-tpl="external">
+            <div class="tpl-thumb ext-prev">
+              <div class="garuda-dot lg">ครุฑ 3.0</div>
+              <i></i><i></i><i></i>
+            </div>
+            <span>หนังสือภายนอก (ตราครุฑ)</span>
+          </button>
+          <button class="tpl-card" data-tpl="court17">
+            <div class="tpl-thumb court-prev">
+              <b>รายงานศาล 17pt</b>
+              <i></i><i></i><div class="mini-tbl"></div>
+            </div>
+            <span>แบบฟอร์มศาล (17 pt)</span>
+          </button>
+          <button class="tpl-card" data-tpl="report">
+            <div class="tpl-thumb rpt-prev">
+              <div class="rpt-bar"></div>
+              <b>รายงานสรุป</b>
+              <i></i><i></i>
+            </div>
+            <span>รายงานทั่วไป (A4)</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="start-section">
+        <div class="recent-tabs">
+          <button class="rectab active" data-rectab="recent">ล่าสุด</button>
+          <button class="rectab" data-rectab="pinned">ปักหมุด</button>
+          <div class="recent-spacer"></div>
+          <button class="open-browse-btn" id="startOpenFileBtn">📂 เปิดจากเครื่อง (.docx / .doc)</button>
+        </div>
+        <div class="recent-list" id="recentList"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================================================================
+       2. FULL MICROSOFT WORD 365-STYLE EDITOR WORKSPACE
+       ================================================================ -->
+  <div class="office-shell" id="editorShell" hidden>
+    <!-- Word Title Bar -->
+    <header class="titlebar">
+      <div class="tb-left">
+        <button class="tb-home-btn" id="btnBackHome" title="กลับหน้าแรก (Start Screen)">
+          <img src="assets/logo.png" alt="Kean" class="app-logo" />
+        </button>
+        <label class="autosave-wrap" title="บันทึกอัตโนมัติในเครื่อง">
+          <span>บันทึกอัตโนมัติ</span>
+          <input type="checkbox" id="chkAutoSave" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <div class="qat">
+          <button class="qat-btn" id="btnQuickSave" title="บันทึก .docx (Cmd+S)">💾</button>
+          <button class="qat-btn" id="btnUndo" title="เลิกทำ (Cmd+Z)">↩</button>
+          <button class="qat-btn" id="btnRedo" title="ทำซ้ำ (Cmd+Y)">↪</button>
+          <button class="qat-btn" id="btnPrint" title="พิมพ์ (Cmd+P)">🖨</button>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <input id="docTitle" class="doc-title-input" value="Document1" title="คลิกเพื่อเปลี่ยนชื่อเอกสาร" />
+        <span class="saved-dot" id="saveStatus">บันทึกแล้ว</span>
+      </div>
+
+      <div class="tb-right">
+        <button class="tb-signin-btn" id="btnAccount">
+          <span id="accountLabel">ลงชื่อเข้าใช้</span>
+        </button>
+        <button class="tb-pill-btn" id="btnOpenFile">เปิด</button>
+        <button class="tb-pill-btn white" id="btnExportPdf">ส่งออก PDF</button>
+      </div>
+    </header>
+
+    <!-- Microsoft Word 365 10-Tab Ribbon Bar -->
+    <nav class="ribbon-tabs" role="tablist">
+      <button class="rtab file-tab" data-tab="file">ไฟล์</button>
+      <button class="rtab active" data-tab="home">หน้าแรก</button>
+      <button class="rtab" data-tab="insert">แทรก</button>
+      <button class="rtab" data-tab="design">ออกแบบ</button>
+      <button class="rtab" data-tab="layout">เค้าโครง</button>
+      <button class="rtab" data-tab="references">การอ้างอิง</button>
+      <button class="rtab" data-tab="mailings">การส่งจดหมาย</button>
+      <button class="rtab" data-tab="review">รีวิว</button>
+      <button class="rtab" data-tab="view">มุมมอง</button>
+      <button class="rtab" data-tab="help">วิธีใช้</button>
+
+      <div class="tellme-wrap">
+        <input id="tellMeInput" placeholder="🔍 บอกฉันว่าคุณต้องการทำอะไร..." autocomplete="off" />
+        <div class="tellme-menu" id="tellMeMenu" hidden></div>
+      </div>
+
+      <button class="rtab-action" id="btnShareCloud" title="แชร์ / บันทึกขึ้น IngUn Cloud">แชร์</button>
+      <button class="rtab-action" id="btnToggleComments" title="ข้อคิดเห็น">ข้อคิดเห็น</button>
+    </nav>
+
+    <!-- Ribbon Body -->
+    <section class="ribbon-body">
+      <!-- FILE -->
+      <div class="rpanel" data-panel="file">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnFileHome"><span>🏠</span><small>หน้าแรก</small></button>
+            <button class="rbtn-big" id="btnFileNew"><span>📄</span><small>เอกสารเปล่า</small></button>
+            <button class="rbtn-big" id="btnFileOpen"><span>📂</span><small>เปิดจากเครื่อง</small></button>
+            <button class="rbtn-big" id="btnFileSave"><span>💾</span><small>บันทึก .docx</small></button>
+            <button class="rbtn-big" id="btnFileSaveDisk"><span>⬇️</span><small>บันทึกลง<br/>Downloads</small></button>
+            <button class="rbtn-big accent-blue" id="btnFilePrint"><span>🖨</span><small>พิมพ์จริง</small></button>
+            <button class="rbtn-big" id="btnFilePdf"><span>📕</span><small>ส่งออก PDF</small></button>
+          </div>
+          <div class="rg-label">จัดการเอกสาร</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnFileCloudOpen"><span>☁️</span><small>เปิด Cloud</small></button>
+            <button class="rbtn-big" id="btnFileCloudSave"><span>⬆️</span><small>บันทึก Cloud</small></button>
+            <button class="rbtn-big" id="btnOpenBrowserMode"><span>🌐</span><small>Browser<br/>Cloud</small></button>
+          </div>
+          <div class="rg-label">IngUn Cloud</div>
+        </div>
+      </div>
+
+      <!-- HOME -->
+      <div class="rpanel active" data-panel="home">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnPaste"><span>📋</span><small>วาง</small></button>
+            <div class="rg-col">
+              <button class="rbtn-sm" id="btnCut">✂️ ตัด</button>
+              <button class="rbtn-sm" id="btnCopy">📄 คัดลอก</button>
+              <button class="rbtn-sm" id="btnFmtPainter">🖌 ตัวคัดลอกรูปแบบ</button>
+            </div>
+          </div>
+          <div class="rg-label">คลิปบอร์ด</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-stack">
+            <div class="rg-row">
+              <select id="fontFamily" class="rselect wide" title="แบบอักษร">
+                <option value="TH SarabunIT๙" selected>TH SarabunIT๙</option>
+                <option value="TH SarabunPSK">TH SarabunPSK</option>
+                <option value="TH Sarabun New">TH Sarabun New</option>
+                <option value="Sarabun">Sarabun</option>
+                <option value="Angsana New">Angsana New</option>
+                <option value="Cordia New">Cordia New</option>
+                <option value="Tahoma">Tahoma</option>
+                <option value="Calibri">Calibri</option>
+              </select>
+              <input id="fontSize" class="size-input" type="number" step="0.5" min="6" max="96" list="fontSizeList" value="16" title="ขนาดพอยท์เป๊ะ เช่น 16, 17, 24, 29, 36" />
+              <datalist id="fontSizeList">
+                <option value="8"></option><option value="10"></option><option value="11"></option><option value="12"></option>
+                <option value="14"></option><option value="15"></option><option value="16"></option><option value="16.5"></option>
+                <option value="17"></option><option value="18"></option><option value="20"></option><option value="22"></option>
+                <option value="24"></option><option value="26"></option><option value="28"></option><option value="29"></option>
+                <option value="32"></option><option value="36"></option><option value="48"></option><option value="72"></option>
+              </datalist>
+              <button class="rbtn-ico" id="btnFontGrow" title="เพิ่มขนาด (+1 pt)">A<sup>▲</sup></button>
+              <button class="rbtn-ico" id="btnFontShrink" title="ลดขนาด (-1 pt)">A<sub>▼</sub></button>
+              <button class="rbtn-ico" id="btnCaseToggle" title="เปลี่ยนตัวพิมพ์ใหญ่/เล็ก (Aa)">Aa</button>
+              <button class="rbtn-ico" data-cmd="removeFormat" title="ล้างการจัดรูปแบบ">A🧹</button>
+            </div>
+            <div class="rg-row">
+              <button class="rbtn-ico" data-cmd="bold" title="ตัวหนา (Cmd+B)"><b>B</b></button>
+              <button class="rbtn-ico" data-cmd="italic" title="ตัวเอียง (Cmd+I)"><i>I</i></button>
+              <button class="rbtn-ico" data-cmd="underline" title="ขีดเส้นใต้ (Cmd+U)"><u>U</u></button>
+              <button class="rbtn-ico" id="btnDottedU" title="เส้นประใต้ข้อความ"><span class="dotted-u">U</span></button>
+              <button class="rbtn-ico" data-cmd="strikeThrough" title="ขีดฆ่า"><s>ab</s></button>
+              <button class="rbtn-ico" data-cmd="subscript" title="ตัวห้อย">x<sub>2</sub></button>
+              <button class="rbtn-ico" data-cmd="superscript" title="ตัวยก">x<sup>2</sup></button>
+              <label class="color-btn" title="ไฮไลต์ข้อความ">🖍<input type="color" id="hiliteColor" value="#fef08a" /></label>
+              <label class="color-btn" title="สีตัวอักษร"><b style="color:#dc2626">A</b><input type="color" id="textColor" value="#111827" /></label>
+            </div>
+          </div>
+          <div class="rg-label">ฟอนต์</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-stack">
+            <div class="rg-row">
+              <button class="rbtn-ico" data-cmd="insertUnorderedList" title="รายการหัวข้อย่อย">•≡</button>
+              <button class="rbtn-ico" data-cmd="insertOrderedList" title="ลำดับเลข">1≡</button>
+              <button class="rbtn-ico" data-cmd="outdent" title="ลดเยื้อง">⇤</button>
+              <button class="rbtn-ico" data-cmd="indent" title="เพิ่มเยื้อง">⇥</button>
+              <button class="rbtn-ico" id="btnSortLines" title="เรียงลำดับบรรทัด ก-ฮ / A-Z">A↓</button>
+              <button class="rbtn-ico" id="btnTableBordersToggle" title="เปิด/ปิดเส้นขอบตารางที่เคอร์เซอร์อยู่">⊞</button>
+              <button class="rbtn-ico" id="btnToggleParaMarks" title="แสดงเครื่องหมายย่อหน้า ¶">¶</button>
+            </div>
+            <div class="rg-row">
+              <button class="rbtn-ico" data-align="left" title="จัดชิดซ้าย (Cmd/Ctrl+L) — จัดข้อความชิดขอบกระดาษด้านซ้าย">≡L</button>
+              <button class="rbtn-ico" data-align="center" title="จัดกึ่งกลาง (Cmd/Ctrl+E) — จัดข้อความให้อยู่กึ่งกลางหน้ากระดาษ">≡C</button>
+              <button class="rbtn-ico" data-align="right" title="จัดชิดขวา (Cmd/Ctrl+R) — จัดข้อความชิดขอบกระดาษด้านขวา">≡R</button>
+              <button class="rbtn-ico" data-align="justify" title="จัดเต็มแนว — กระจายข้อความชิดขอบซ้ายและขวา">☰</button>
+              <button class="rbtn-chip active" id="btnThaiDist" title="จัดคำกระจายแบบไทย (Cmd/Ctrl+J) — กระจายช่องไฟภาษาไทยตามมาตรฐานงานสารบรรณ">กระจายไทย</button>
+              <label class="ls-wrap" title="ระยะห่างระหว่างบรรทัด — ปรับความห่างบรรทัดของย่อหน้าที่เลือกหรือทั้งเอกสาร">
+                <span>↕</span>
+                <select id="lineSpacing" class="rselect narrow2">
+                  <option value="1.0">1.0</option>
+                  <option value="1.08" selected>1.08</option>
+                  <option value="1.15">1.15</option>
+                  <option value="1.3">1.3</option>
+                  <option value="1.5">1.5</option>
+                  <option value="1.8">1.8</option>
+                  <option value="2.0">2.0</option>
+                </select>
+              </label>
+              <button class="rbtn-ico" id="btnParaSpaceAfter" title="เพิ่ม/ลดระยะห่างหลังย่อหน้า (0 pt / 6 pt / 12 pt)">↕¶</button>
+            </div>
+          </div>
+          <div class="rg-label">ย่อหน้า</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-row styles-row">
+            <button class="style-card active" data-style="normal"><span class="st-norm">กขค</span><small>ปกติ</small></button>
+            <button class="style-card" data-style="court17"><span class="st-c17">กขค</span><small>ศาล 17pt</small></button>
+            <button class="style-card" data-style="h1"><span class="st-h1">กขค</span><small>หัวเรื่อง 1</small></button>
+            <button class="style-card" data-style="h2"><span class="st-h2">กขค</span><small>หัวเรื่อง 2</small></button>
+            <button class="style-card" data-style="title"><span class="st-ttl">กข</span><small>ชื่อเรื่อง</small></button>
+            <button class="style-card" data-style="memo"><span class="st-memo">บันทึก</span><small>29pt หนา</small></button>
+          </div>
+          <div class="rg-label">สไตล์</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-col">
+            <button class="rbtn-sm" id="btnFindReplace">🔍 ค้นหา / แทนที่</button>
+            <button class="rbtn-sm" id="btnSelectAll">⬚ เลือกทั้งหมด</button>
+            <button class="rbtn-sm" id="btnToggleOrstQuick">📖 ตัดคำ ORST</button>
+          </div>
+          <div class="rg-label">การแก้ไข</div>
+        </div>
+      </div>
+
+      <!-- INSERT -->
+      <div class="rpanel" data-panel="insert">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnInsertPage"><span>📄</span><small>หน้าใหม่</small></button>
+            <button class="rbtn-big" id="btnInsertPageBreak"><span>⤓</span><small>ตัวแบ่งหน้า</small></button>
+            <button class="rbtn-big" id="btnInsertPageNum"><span>#</span><small>เลขหน้า - 2 -</small></button>
+          </div>
+          <div class="rg-label">หน้า</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnTablePicker"><span>▦</span><small>ตาราง ▼</small></button>
+            <button class="rbtn-big" id="btnInsertImage"><span>🖼</span><small>รูปภาพ</small></button>
+            <input type="file" id="imgInput" accept="image/*" hidden />
+            <button class="rbtn-big" id="btnInsertTextbox"><span>▭</span><small>กล่องข้อความ</small></button>
+            <button class="rbtn-big" id="btnInsertGarudaSlot"><span>🏛</span><small>ช่องตราครุฑ</small></button>
+          </div>
+          <div class="rg-label">ตารางและภาพ</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnInsertLink"><span>🔗</span><small>ลิงก์</small></button>
+            <button class="rbtn-big" id="btnInsertComment"><span>💬</span><small>ข้อคิดเห็น</small></button>
+            <button class="rbtn-big" id="btnInsertHeader"><span>⬒</span><small>หัวกระดาษ</small></button>
+            <button class="rbtn-big" id="btnInsertFooter"><span>⬓</span><small>ท้ายกระดาษ</small></button>
+          </div>
+          <div class="rg-label">ส่วนหัว/ท้าย &amp; ลิงก์</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnInsertDotLine"><span>┄</span><small>เส้นประ</small></button>
+            <button class="rbtn-big" id="btnInsertCheckbox"><span>☐</span><small>กล่องติ๊ก</small></button>
+            <button class="rbtn-big" id="btnInsertChecked"><span>☑</span><small>ติ๊กถูก</small></button>
+            <button class="rbtn-big" id="btnInsertDate"><span>📅</span><small>วันที่ไทย</small></button>
+            <button class="rbtn-big" id="btnInsertHR"><span>―</span><small>เส้นคั่น</small></button>
+          </div>
+          <div class="rg-label">สัญลักษณ์ &amp; แบบฟอร์ม</div>
+        </div>
+      </div>
+
+      <!-- DESIGN -->
+      <div class="rpanel" data-panel="design">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" data-wm=""><span>∅</span><small>ไม่มีลายน้ำ</small></button>
+            <button class="rbtn-big" data-wm="สำเนา"><span>🗐</span><small>สำเนา</small></button>
+            <button class="rbtn-big" data-wm="ลับ"><span>🔒</span><small>ลับ</small></button>
+            <button class="rbtn-big" data-wm="ร่าง"><span>✎</span><small>ร่าง</small></button>
+            <button class="rbtn-big" data-wm="ด่วนที่สุด"><span>⚡</span><small>ด่วนที่สุด</small></button>
+          </div>
+          <div class="rg-label">ลายน้ำ</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <label class="color-btn">สีกระดาษ <input type="color" id="pageBgColor" value="#ffffff" /></label>
+            <button class="rbtn-big" id="btnPageBorder"><span>⬜</span><small>ขอบหน้า</small></button>
+          </div>
+          <div class="rg-label">พื้นหลังหน้ากระดาษ</div>
+        </div>
+      </div>
+
+      <!-- LAYOUT -->
+      <div class="rpanel" data-panel="layout">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-blue" id="btnMarginGov"><span>📐</span><small>สารบรรณ<br/>3/2/2.5/2</small></button>
+            <button class="rbtn-big" id="btnMarginNorm"><span>📏</span><small>ปกติ 2 ซม.</small></button>
+            <button class="rbtn-big" id="btnMarginNarrow"><span>↔</span><small>แคบ 1.2 ซม.</small></button>
+          </div>
+          <div class="rg-label">ระยะขอบ</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnOrient"><span>🔄</span><small>แนวตั้ง/นอน</small></button>
+            <button class="rbtn-big" id="btnSizeA4"><span>A4</span><small>21×29.7</small></button>
+            <button class="rbtn-big" id="btnSizeLetter"><span>Lt</span><small>Letter</small></button>
+          </div>
+          <div class="rg-label">หน้ากระดาษ</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" data-cols="1"><span>▮</span><small>1 คอลัมน์</small></button>
+            <button class="rbtn-big" data-cols="2"><span>▮▮</span><small>2 คอลัมน์</small></button>
+          </div>
+          <div class="rg-label">คอลัมน์</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row margin-inputs">
+            <label>บน <input id="mTop" type="number" step="0.1" value="2.5" /></label>
+            <label>ล่าง <input id="mBot" type="number" step="0.1" value="2.0" /></label>
+            <label>ซ้าย <input id="mLeft" type="number" step="0.1" value="3.0" /></label>
+            <label>ขวา <input id="mRight" type="number" step="0.1" value="2.0" /></label>
+            <button class="rbtn-chip" id="btnApplyMargins">ใช้ค่า (ซม.)</button>
+          </div>
+          <div class="rg-label">กำหนดระยะขอบเอง</div>
+        </div>
+      </div>
+
+      <!-- REFERENCES -->
+      <div class="rpanel" data-panel="references">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnInsertToc"><span>📑</span><small>สารบัญ<br/>อัตโนมัติ</small></button>
+            <button class="rbtn-big" id="btnInsertFootnote"><span>¹</span><small>เชิงอรรถ</small></button>
+          </div>
+          <div class="rg-label">สารบัญ &amp; อ้างอิง</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-blue" id="btnRunOrst"><span>🔍</span><small>ตัดคำ ORST</small></button>
+            <button class="rbtn-big" id="btnToThaiDigits"><span>๑๒๓</span><small>เลขไทย</small></button>
+            <button class="rbtn-big" id="btnToArabicDigits"><span>123</span><small>อารบิก</small></button>
+            <button class="rbtn-big" id="btnSarabunGuide"><span>📘</span><small>ระเบียบ<br/>งานสารบรรณ</small></button>
+            <button class="rbtn-big" id="btnFontGuide"><span>🔤</span><small>ฟอนต์ราชการ</small></button>
+          </div>
+          <div class="rg-label">มาตรฐานไทย ORST</div>
+        </div>
+      </div>
+
+      <!-- MAILINGS (real CSV merge!) -->
+      <div class="rpanel" data-panel="mailings">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-blue" id="btnMailMerge"><span>✉️</span><small>ผสานจดหมาย<br/>(CSV)</small></button>
+            <input type="file" id="csvMergeInput" accept=".csv" hidden />
+            <button class="rbtn-big" id="btnInsertMergeField"><span>{}</span><small>แทรกฟิลด์<br/>{{ชื่อ}}</small></button>
+          </div>
+          <div class="rg-label">สร้างจดหมาย/หนังสือเวียนหลายฉบับจากไฟล์ CSV</div>
+        </div>
+      </div>
+
+      <!-- REVIEW -->
+      <div class="rpanel" data-panel="review">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnWordCountDlg"><span>📊</span><small>นับคำ</small></button>
+            <button class="rbtn-big" id="btnFindReplace2"><span>🔎</span><small>ค้นหา/แทนที่</small></button>
+            <button class="rbtn-big" id="btnAddCommentReview"><span>💬</span><small>เพิ่มข้อคิดเห็น</small></button>
+            <button class="rbtn-big" id="btnReadOnlyToggle"><span>🔒</span><small>ป้องกันแก้ไข</small></button>
+          </div>
+          <div class="rg-label">ตรวจทาน &amp; ป้องกัน</div>
+        </div>
+      </div>
+
+      <!-- VIEW (Microsoft Word Show Group!) -->
+      <div class="rpanel" data-panel="view">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-blue" id="btnViewPrint"><span>📄</span><small>เค้าโครง<br/>เหมือนพิมพ์</small></button>
+            <button class="rbtn-big" id="btnViewRead"><span>📖</span><small>โหมดอ่าน</small></button>
+            <button class="rbtn-big" id="btnViewWeb"><span>🌐</span><small>เค้าโครงเว็บ</small></button>
+          </div>
+          <div class="rg-label">มุมมอง</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row" style="gap:14px;align-items:flex-start;">
+            <div class="rg-col show-checks">
+              <label><input type="checkbox" id="chkHRuler" checked /> ไม้บรรทัดแนวนอน</label>
+              <label><input type="checkbox" id="chkVRuler" checked /> ไม้บรรทัดแนวตั้งซ้าย</label>
+              <label><input type="checkbox" id="chkGridlines" /> เส้นตารางช่วยจัดวาง</label>
+            </div>
+            <div class="rg-col show-checks">
+              <label><input type="checkbox" id="chkParaMarks" /> เครื่องหมายย่อหน้า (¶)</label>
+              <label><input type="checkbox" id="chkNavPane" /> แถบนำทางเอกสาร</label>
+            </div>
+          </div>
+          <div class="rg-label">แสดง</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnZoom100"><span>100%</span><small>ขนาดจริง</small></button>
+            <button class="rbtn-big" id="btnZoomFit"><span>↔</span><small>พอดีหน้าจอ</small></button>
+          </div>
+          <div class="rg-label">ย่อ/ขยาย</div>
+        </div>
+      </div>
+
+      <!-- HELP -->
+      <div class="rpanel" data-panel="help">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnHelpShortcuts"><span>⌨️</span><small>คีย์ลัด</small></button>
+            <button class="rbtn-big" id="btnHelpSarabun"><span>📘</span><small>งานสารบรรณ</small></button>
+            <button class="rbtn-big" id="btnHelpFonts"><span>🔤</span><small>ฟอนต์ราชการ</small></button>
+          </div>
+          <div class="rg-label">คู่มือ &amp; วิธีใช้งาน</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <aside class="nav-pane collapsed" id="navPane">
+        <div class="pane-head"><strong>นำทางเอกสาร</strong><button class="pane-close" id="btnCloseNav">✕</button></div>
+        <div id="navList" class="nav-list"></div>
+      </aside>
+
+      <div class="doc-viewport">
+        <div class="top-ruler-row" id="hRulerRow">
+          <div class="ruler-corner">cm</div>
+          <div class="ruler-h" id="hRuler"></div>
+        </div>
+        <div class="doc-body-row">
+          <div class="ruler-v-wrap" id="vRulerWrap">
+            <div class="ruler-v" id="vRuler"></div>
+          </div>
+          <div class="canvas-area" id="canvasArea">
+            <div class="import-banner" id="importBanner" hidden></div>
+            <div class="pages-container" id="pagesContainer"></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="orst-pane collapsed" id="orstPane">
+        <div class="pane-head"><div><h3>ตัดคำไทย ORST</h3><small>dictionary.orst.go.th</small></div><button class="pane-close" id="btnCloseOrst">✕</button></div>
+        <div class="orst-stats" id="orstStats">กด “ตัดคำ ORST” เพื่อวิเคราะห์</div>
+        <div class="orst-chips" id="orstChips"></div>
+        <div class="orst-foot"><button class="orst-action-btn" id="btnRefreshOrst">🔄 วิเคราะห์ใหม่</button></div>
+      </aside>
+
+      <aside class="comment-pane collapsed" id="commentPane">
+        <div class="pane-head"><div><h3>ข้อคิดเห็น</h3><small>เก็บในเครื่องพร้อมเอกสาร</small></div><button class="pane-close" id="btnCloseComments">✕</button></div>
+        <div class="comment-list" id="commentList"></div>
+        <div class="comment-input-box">
+          <textarea id="commentDraft" rows="2" placeholder="เขียนข้อคิดเห็น..."></textarea>
+          <button class="btn primary sm" id="btnSaveComment">เพิ่มข้อคิดเห็น</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Word 365 Status Bar -->
+    <footer class="statusbar">
+      <div class="sb-left">
+        <span id="sbPage">หน้า 1 จาก 1</span>
+        <span class="sb-sep">|</span>
+        <span id="sbWords">0 คำ</span>
+        <span class="sb-sep">|</span>
+        <span id="sbSarabun">ภาษาไทย (ORST)</span>
+        <span class="sb-sep">|</span>
+        <span id="sbCloud">ออฟไลน์</span>
+      </div>
+      <div class="sb-right">
+        <button class="sb-view-btn" id="sbRead" title="โหมดอ่าน">📖</button>
+        <button class="sb-view-btn active" id="sbPrint" title="เค้าโครงเหมือนพิมพ์">📄</button>
+        <button class="sb-view-btn" id="sbWeb" title="เค้าโครงเว็บ">🌐</button>
+        <button class="sb-btn" id="btnZoomOut">−</button>
+        <input type="range" id="zoomRange" min="50" max="170" value="100" />
+        <button class="sb-btn" id="btnZoomIn">+</button>
+        <span id="sbZoom">100%</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="tbl-picker-pop" id="tblPickerPop" hidden></div>
+  <input type="file" id="fileInput" accept=".docx,.doc,.docm,.dotx,.dotm,.txt" hidden />
+
+  <!-- Modals -->
+  <div class="modal" id="findModal" hidden>
+    <div class="modal-box">
+      <div class="modal-head"><h3>ค้นหาและแทนที่</h3><button class="pane-close" data-close="findModal">✕</button></div>
+      <div class="modal-body">
+        <label>คำที่ค้นหา <input id="findText" /></label>
+        <label>แทนที่ด้วย <input id="replaceText" /></label>
+        <div class="modal-actions"><button class="btn primary" id="btnDoReplaceAll">แทนที่ทั้งหมด</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="accountModal" hidden>
+    <div class="modal-box wide">
+      <div class="modal-head"><h3>👤 IngUn Account &amp; Cloud Sync</h3><button class="pane-close" data-close="accountModal">✕</button></div>
+      <div class="modal-body">
+        <label>เซิร์ฟเวอร์ IngUn Cloud <input id="cloudServerUrl" value="https://ingun-office.vercel.app" /></label>
+        <div class="auth-panel" id="authPanel">
+          <label>อีเมล <input id="authEmail" type="email" /></label>
+          <label>รหัสผ่าน <input id="authPass" type="password" /></label>
+          <label>ชื่อแสดงผล (สมัครใหม่) <input id="authName" /></label>
+          <div class="modal-actions">
+            <button class="btn primary" id="btnLogin">เข้าสู่ระบบ</button>
+            <button class="btn" id="btnRegister">สมัคร IngUn Account</button>
+          </div>
+        </div>
+        <div id="cloudFilesPanel" hidden>
+          <div class="cf-head"><span id="signedInInfo"></span><button class="btn sm" id="btnLogout">ออกจากระบบ</button></div>
+          <div class="cf-actions">
+            <button class="btn primary" id="btnUploadCloud">⬆️ บันทึกขึ้น Cloud</button>
+            <button class="btn" id="btnRefreshCloud">🔄 รีเฟรช</button>
+          </div>
+          <div id="cloudFileList" class="cf-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="guideModal" hidden>
+    <div class="modal-box wide">
+      <div class="modal-head"><h3 id="guideTitle">ข้อมูล</h3><button class="pane-close" data-close="guideModal">✕</button></div>
+      <div class="modal-body" id="guideBody"></div>
+    </div>
+  </div>
+
+  <div class="ruler-guide-v" id="rulerGuideV" hidden></div>
+  <div class="ruler-guide-h" id="rulerGuideH" hidden></div>
+  <div class="office-tooltip" id="officeTooltip" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="thai-layout.js"></script>
+  <script src="kean-doc.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
