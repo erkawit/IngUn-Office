@@ -5,6 +5,7 @@ pub mod legacy;
 pub mod models;
 pub mod pdf_export;
 pub mod pdf_inspect;
+pub mod platform;
 pub mod pptx;
 pub mod suite;
 pub mod xlsx;

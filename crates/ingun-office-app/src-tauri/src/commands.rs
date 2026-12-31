@@ -5,36 +5,76 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use ingun_core::platform;
+use tauri::Manager;
 
-fn state_file_path() -> PathBuf {
-    let base = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(base)
-        .join(".ingun-office")
-        .join("install_state.json")
+/// Where the installer remembers the user's choices: the app's config folder (works on
+/// Android too), or `~/.ingun-office` as before when that folder is not available.
+fn state_file_path(app: &tauri::AppHandle) -> PathBuf {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .or_else(|| platform::home_dir().map(|h| h.join(".ingun-office")))
+        .unwrap_or_else(|| PathBuf::from(".ingun-office"));
+    dir.join("install_state.json")
 }
 
-fn find_app_bundle(bundle_name: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    candidates.push(PathBuf::from("/Applications").join(bundle_name));
-    if let Ok(home) = std::env::var("HOME") {
-        candidates.push(PathBuf::from(&home).join("Applications").join(bundle_name));
-        candidates.push(
-            PathBuf::from(&home)
-                .join("Documents/IngUn-Office")
-                .join(bundle_name),
-        );
+/// Display name of each app (macOS bundle `<name>.app`, Windows `<name>.exe`) and its
+/// binary name (Linux packages install `/usr/bin/<binary>`).
+fn app_names(app_id: &str) -> Option<(&'static str, &'static str)> {
+    match app_id {
+        "kean" => Some(("IngUn Kean", "ingun-kean")),
+        "kid" => Some(("IngUn Kid", "ingun-kid")),
+        "kui" => Some(("IngUn Kui", "ingun-kui")),
+        _ => None,
     }
-    if let Ok(exe) = std::env::current_exe() {
-        // .../IngUn Office.app/Contents/MacOS/ingun-office -> parent dir containing sibling .app bundles
-        if let Some(dir) = exe
-            .parent()
-            .and_then(|p| p.parent())
-            .and_then(|p| p.parent())
-            .and_then(|p| p.parent())
-        {
-            candidates.push(dir.join(bundle_name));
+}
+
+/// Finds an installed app on macOS, Windows or Linux.
+fn find_app(app_id: &str) -> Option<PathBuf> {
+    let (name, bin) = app_names(app_id)?;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    if cfg!(target_os = "macos") {
+        let bundle = format!("{}.app", name);
+        candidates.push(PathBuf::from("/Applications").join(&bundle));
+        if let Some(home) = platform::home_dir() {
+            candidates.push(home.join("Applications").join(&bundle));
+            candidates.push(home.join("Documents/IngUn-Office").join(&bundle));
+        }
+        // .../IngUn Office.app/Contents/MacOS/ingun-office → folder holding sibling bundles
+        if let Some(dir) = exe_dir.as_ref().and_then(|d| d.parent()).and_then(|p| p.parent()).and_then(|p| p.parent()) {
+            candidates.push(dir.join(&bundle));
+        }
+    } else if cfg!(target_os = "windows") {
+        let exes = [format!("{}.exe", name), format!("{}.exe", bin)];
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(v) = std::env::var_os(var) {
+                roots.push(PathBuf::from(&v).join(name));
+                roots.push(PathBuf::from(&v).join("Programs").join(name));
+            }
+        }
+        if let Some(d) = exe_dir.as_ref() {
+            roots.push(d.clone());
+            if let Some(parent) = d.parent() {
+                roots.push(parent.join(name));
+            }
+        }
+        for r in roots {
+            for e in &exes {
+                candidates.push(r.join(e));
+            }
+        }
+    } else {
+        candidates.push(PathBuf::from("/usr/bin").join(bin));
+        candidates.push(PathBuf::from("/usr/local/bin").join(bin));
+        if let Some(home) = platform::home_dir() {
+            candidates.push(home.join(".local/bin").join(bin));
+        }
+        if let Some(d) = exe_dir.as_ref() {
+            candidates.push(d.join(bin));
         }
     }
     candidates.into_iter().find(|p| p.exists())
@@ -55,66 +95,46 @@ pub fn get_suite_info() -> Value {
 
 #[tauri::command]
 pub fn office_detect_installed_apps() -> Value {
-    let defs = [
-        ("kean", "IngUn Kean.app"),
-        ("kid", "IngUn Kid.app"),
-        ("kui", "IngUn Kui.app"),
-    ];
     let mut map = serde_json::Map::new();
-    for (id, bundle) in defs {
-        if let Some(path) = find_app_bundle(bundle) {
-            map.insert(
-                id.to_string(),
-                json!({
-                    "installed": true,
-                    "bundle": bundle,
-                    "path": path.to_string_lossy(),
-                    "version": SUITE_VERSION,
-                }),
-            );
-        } else {
-            map.insert(
-                id.to_string(),
-                json!({
-                    "installed": false,
-                    "bundle": bundle,
-                    "path": Value::Null,
-                    "version": SUITE_VERSION,
-                }),
-            );
-        }
+    for id in ["kean", "kid", "kui"] {
+        let name = app_names(id).map(|n| n.0).unwrap_or_default();
+        let path = find_app(id);
+        map.insert(
+            id.to_string(),
+            json!({
+                "installed": path.is_some(),
+                "bundle": name,
+                "path": path.map(|p| p.to_string_lossy().to_string()),
+                "version": SUITE_VERSION,
+            }),
+        );
     }
     Value::Object(map)
 }
 
 #[tauri::command]
 pub fn office_launch_app(app_id: String) -> Result<String, String> {
-    let bundle = match app_id.as_str() {
-        "kean" => "IngUn Kean.app",
-        "kid" => "IngUn Kid.app",
-        "kui" => "IngUn Kui.app",
-        _ => return Err("ไม่พบชื่อแอปที่ระบุ".to_string()),
+    let Some((name, _)) = app_names(&app_id) else {
+        return Err("ไม่พบชื่อแอปที่ระบุ".to_string());
     };
-    let Some(path) = find_app_bundle(bundle) else {
-        return Err(format!("ยังไม่พบ {} ในเครื่อง กรุณาติดตั้งก่อนเปิดใช้งาน", bundle));
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        return Err(format!("บนมือถือ เปิด {} จากไอคอนบนหน้าจอหลักได้เลย", name));
+    }
+    let Some(path) = find_app(&app_id) else {
+        return Err(format!("ยังไม่พบ {} ในเครื่อง กรุณาติดตั้งก่อนเปิดใช้งาน", name));
     };
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        return Ok(format!("เปิด {} สำเร็จ", bundle));
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(format!("พบไฟล์ที่ {} แต่การเปิดอัตโนมัติรองรับ macOS ในรุ่นทดสอบนี้", path.display()))
-    }
+    let spawned = if cfg!(target_os = "macos") {
+        Command::new("open").arg(&path).spawn()
+    } else {
+        Command::new(&path).spawn()
+    };
+    spawned.map_err(|e| e.to_string())?;
+    Ok(format!("เปิด {} สำเร็จ", name))
 }
 
 #[tauri::command]
-pub fn office_get_install_state() -> Value {
-    let p = state_file_path();
+pub fn office_get_install_state(app: tauri::AppHandle) -> Value {
+    let p = state_file_path(&app);
     if let Ok(content) = fs::read_to_string(&p) {
         if let Ok(val) = serde_json::from_str::<Value>(&content) {
             return val;
@@ -131,8 +151,11 @@ pub fn office_get_install_state() -> Value {
 }
 
 #[tauri::command]
-pub fn office_apply_install_selection(selection: InstallSelection) -> Result<Value, String> {
-    let p = state_file_path();
+pub fn office_apply_install_selection(
+    app: tauri::AppHandle,
+    selection: InstallSelection,
+) -> Result<Value, String> {
+    let p = state_file_path(&app);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

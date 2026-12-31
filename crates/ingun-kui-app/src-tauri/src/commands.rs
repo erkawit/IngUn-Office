@@ -8,8 +8,9 @@ use ingun_core::pptx::{read_pptx, write_pptx};
 use ingun_core::suite::SUITE_VERSION;
 use ingun_thai::{segment_tokens, ThaiDictionary, Token, ORST_REFERENCE_URL};
 use serde_json::{json, Value};
-use std::fs;
-use std::process::Command;
+use ingun_core::platform;
+use std::path::PathBuf;
+use tauri::Manager;
 
 #[tauri::command]
 pub fn get_app_info() -> Value {
@@ -43,36 +44,28 @@ pub fn kui_export_pdf(deck: KuiDeck) -> Result<String, String> {
 #[tauri::command]
 pub fn kui_print_pdf(deck: KuiDeck) -> Result<String, String> {
     let bytes = export_kui_to_pdf(&deck).map_err(|e| e.to_string())?;
-    let safe_name: String = deck
-        .title
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    let tmp_path = std::env::temp_dir().join(format!("ingun-kui-print-{}.pdf", safe_name));
-    fs::write(&tmp_path, &bytes).map_err(|e| e.to_string())?;
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .args(["-a", "Preview", &tmp_path.to_string_lossy()])
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        return Ok("เปิดหน้าต่างพิมพ์ผ่าน Preview แล้ว".to_string());
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(tmp_path.to_string_lossy().to_string())
-    }
+    platform::open_pdf_for_printing("kui", &deck.title, &bytes)
 }
 
+/// Saves into Downloads (Documents, then the app's own folder where Downloads is not
+/// available, as on Android), never overwriting an existing file.
 #[tauri::command]
-pub fn kui_save_file_dialog(filename: String, base64_data: String) -> Result<String, String> {
+pub fn kui_save_file_dialog(
+    app: tauri::AppHandle,
+    filename: String,
+    base64_data: String,
+) -> Result<String, String> {
     let bytes = B64.decode(base64_data.trim()).map_err(|e| e.to_string())?;
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".to_string());
-    let dest = std::path::PathBuf::from(home).join("Downloads").join(&filename);
-    fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+    let dest = platform::save_bytes(&save_dirs(&app), &filename, &bytes).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().to_string())
+}
+
+fn save_dirs(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    let p = app.path();
+    [p.download_dir(), p.document_dir(), p.app_data_dir()]
+        .into_iter()
+        .filter_map(|d| d.ok())
+        .collect()
 }
 
 #[tauri::command]
