@@ -1,4 +1,6 @@
 use crate::dictionary::ThaiDictionary;
+use icu_segmenter::options::WordBreakInvariantOptions;
+use icu_segmenter::WordSegmenter;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,13 +16,9 @@ pub fn is_thai_char(ch: char) -> bool {
     ('\u{0E00}'..='\u{0E7F}').contains(&ch)
 }
 
+/// Thai marks that must never start a token: they belong to the consonant before them.
 #[inline]
-fn is_thai_leading_vowel(ch: char) -> bool {
-    matches!(ch, 'เ' | 'แ' | 'โ' | 'ใ' | 'ไ')
-}
-
-#[inline]
-fn is_thai_combining_mark(ch: char) -> bool {
+pub fn is_thai_combining_mark(ch: char) -> bool {
     matches!(
         ch,
         '\u{0E31}' // ั
@@ -29,203 +27,134 @@ fn is_thai_combining_mark(ch: char) -> bool {
     )
 }
 
-#[inline]
-fn is_thai_follow_vowel(ch: char) -> bool {
-    matches!(ch, 'ะ' | 'า' | 'ำ' | 'ๅ' | 'ๆ' | 'ฯ')
-}
-
-#[inline]
-fn is_thai_consonant(ch: char) -> bool {
-    ('\u{0E01}'..='\u{0E2E}').contains(&ch)
-}
-
-/// Checks whether a break boundary at `idx` cuts inside a Thai Character Cluster (TCC)
-/// so we never split a vowel, tone mark, or thanthakhat away from its base consonant.
-fn is_safe_thai_break(chars: &[char], idx: usize) -> bool {
-    if idx == 0 || idx >= chars.len() {
-        return true;
-    }
-    let prev = chars[idx - 1];
-    let curr = chars[idx];
-    if is_thai_combining_mark(curr) || is_thai_follow_vowel(curr) {
-        return false;
-    }
-    if is_thai_leading_vowel(prev) {
-        return false;
-    }
-    // Keep karan/thanthakhat consonant clusters together (e.g., ร์, ต์, พ์).
-    if idx + 1 < chars.len() && chars[idx + 1] == '\u{0E4C}' {
-        return false;
-    }
-    // Keep Mai Yamok / Paiyannoi attached if preceding char is Thai.
-    if curr == 'ๆ' || curr == 'ฯ' {
-        return false;
-    }
-    true
-}
-
-/// Segments Thai text using ORST-aligned dictionary + dynamic programming
-/// (minimizing unknown runs and token count) while preserving non-Thai runs and TCC safety.
+/// Segments text into word tokens.
+///
+/// Word boundaries come from the Unicode ICU4X word segmenter, which carries the same
+/// large Thai dictionary that ICU uses in web browsers and operating systems. The old
+/// code relied only on the 711-word list in `data/thai_words.txt`, so most real
+/// sentences fell through to "unknown" and were glued into one long token with no
+/// break opportunity inside it (up to 30 characters in real memos). ICU boundaries
+/// never split a vowel or tone mark away from its consonant (UAX #29 keeps grapheme
+/// clusters whole).
+///
+/// The custom word list still matters: when several ICU pieces in a row form a word
+/// from `dict` (for example "ราชบัณฑิตยสถาน" or a name the user added), they are kept as
+/// one token, so a user can fix how a term breaks by adding it to the word list.
 pub fn segment_tokens(text: &str, dict: &ThaiDictionary) -> Vec<Token> {
-    let chars: Vec<char> = text.chars().collect();
-    let n = chars.len();
-    if n == 0 {
+    if text.is_empty() {
         return Vec::new();
     }
+    let segmenter = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
 
-    let mut tokens = Vec::new();
-    let mut i = 0;
-
-    while i < n {
-        let ch = chars[i];
-        if ch.is_whitespace() {
-            let start = i;
-            while i < n && chars[i].is_whitespace() {
-                i += 1;
-            }
-            tokens.push(Token {
-                text: chars[start..i].iter().collect(),
-                is_thai: false,
-                is_whitespace: true,
-                in_dictionary: false,
-            });
-            continue;
+    let mut out: Vec<Token> = Vec::new();
+    let mut pos = 0usize; // byte offset where the next ICU pass starts
+    'outer: while pos < text.len() {
+        // Raw ICU pieces for the rest of the text, as absolute byte ranges.
+        let rest = &text[pos..];
+        let mut pieces: Vec<(usize, usize, bool)> = Vec::new();
+        let mut iter = segmenter.segment_str(rest);
+        let mut prev = iter.next().unwrap_or(0);
+        while let Some(next) = iter.next() {
+            pieces.push((pos + prev, pos + next, iter.is_word_like()));
+            prev = next;
         }
 
-        if is_thai_char(ch) {
-            let start = i;
-            while i < n && is_thai_char(chars[i]) {
-                i += 1;
+        let mut k = 0;
+        while k < pieces.len() {
+            let (b, e, word_like) = pieces[k];
+            // A word from the custom list may start at any ICU boundary. If it ends exactly
+            // on a later ICU boundary we glue those pieces; if it ends inside a piece we cut
+            // there and run ICU again on what follows.
+            if let Some(len) = custom_match_bytes(text, &chars, b, dict) {
+                let end = b + len;
+                if end > e || pieces[k..].iter().any(|p| p.1 == end) && end != e {
+                    out.push(thai_token(&text[b..end], true));
+                    if let Some(off) = pieces[k..].iter().position(|p| p.1 == end) {
+                        k += off + 1;
+                        continue;
+                    }
+                    pos = end;
+                    continue 'outer;
+                }
             }
-            let thai_slice = &chars[start..i];
-            tokens.extend(segment_thai_run(thai_slice, dict));
-            continue;
+            push_piece(&mut out, &text[b..e], word_like, dict);
+            k += 1;
         }
-
-        // Latin / digits / symbols
-        let start = i;
-        if ch.is_ascii_alphanumeric() {
-            while i < n && chars[i].is_ascii_alphanumeric() {
-                i += 1;
-            }
-        } else {
-            while i < n && !chars[i].is_whitespace() && !is_thai_char(chars[i]) && !chars[i].is_ascii_alphanumeric() {
-                i += 1;
-            }
-        }
-        tokens.push(Token {
-            text: chars[start..i].iter().collect(),
-            is_thai: false,
-            is_whitespace: false,
-            in_dictionary: false,
-        });
+        break;
     }
+    out
+}
 
-    tokens
+fn thai_token(text: &str, in_dictionary: bool) -> Token {
+    Token { text: text.to_string(), is_thai: true, is_whitespace: false, in_dictionary }
+}
+
+fn push_piece(out: &mut Vec<Token>, piece: &str, word_like: bool, dict: &ThaiDictionary) {
+    let is_ws = piece.chars().all(char::is_whitespace);
+    let is_thai = !is_ws && piece.chars().next().map(is_thai_char).unwrap_or(false);
+    if is_thai_digit_word(piece) {
+        if let Some(last) = out.last_mut() {
+            if is_thai_digit_word(&last.text) {
+                last.text.push_str(piece);
+                return;
+            }
+        }
+    }
+    out.push(Token {
+        text: piece.to_string(),
+        is_thai,
+        is_whitespace: is_ws,
+        in_dictionary: is_thai && (word_like || dict.contains(piece)),
+    });
+}
+
+/// Longest word from the custom list starting at byte offset `b`, as a byte length.
+/// Only multi-cluster matches that end where a word may end (not before a vowel or tone
+/// mark that belongs to the previous consonant) are accepted.
+fn custom_match_bytes(text: &str, chars: &[(usize, char)], b: usize, dict: &ThaiDictionary) -> Option<usize> {
+    if dict.is_empty() {
+        return None;
+    }
+    let ci = chars.binary_search_by_key(&b, |c| c.0).ok()?;
+    if !is_thai_char(chars[ci].1) {
+        return None;
+    }
+    let plain: Vec<char> = chars[ci..chars.len().min(ci + 64)].iter().map(|c| c.1).collect();
+    let mut best = None;
+    for len in dict.match_lengths(&plain, 0) {
+        if len < 2 {
+            continue;
+        }
+        if let Some(&next) = plain.get(len) {
+            if is_thai_combining_mark(next) || matches!(next, 'ะ' | 'า' | 'ำ' | 'ๅ') {
+                continue;
+            }
+        }
+        let end_byte = chars.get(ci + len).map(|c| c.0).unwrap_or(text.len());
+        best = Some(end_byte - b);
+    }
+    best
 }
 
 /// Convenience helper returning segmented word strings.
 pub fn segment_words(text: &str, dict: &ThaiDictionary) -> Vec<String> {
-    segment_tokens(text, dict)
-        .into_iter()
-        .map(|t| t.text)
-        .collect()
+    segment_tokens(text, dict).into_iter().map(|t| t.text).collect()
 }
 
-fn segment_thai_run(chars: &[char], dict: &ThaiDictionary) -> Vec<Token> {
-    let n = chars.len();
-    // DP cost: (unknown_chars, token_count, negative_dict_bonus)
-    // Lower tuple is better.
-    const INF: (usize, usize) = (usize::MAX / 4, usize::MAX / 4);
-    let mut dp = vec![INF; n + 1];
-    let mut prev: Vec<Option<(usize, bool)>> = vec![None; n + 1];
-    dp[0] = (0, 0);
-
-    for i in 0..n {
-        if dp[i] == INF {
-            continue;
-        }
-        let matches = dict.match_lengths(chars, i);
-        let mut matched_any = false;
-        for len in matches {
-            let end = i + len;
-            if !is_safe_thai_break(chars, end) {
-                continue;
-            }
-            matched_any = true;
-            let cand = (dp[i].0, dp[i].1 + 1);
-            if cand <= dp[end] {
-                dp[end] = cand;
-                prev[end] = Some((i, true));
-            }
-        }
-
-        // Advance one TCC cluster as an unknown fallback so we always reach n.
-        let mut end = i + 1;
-        while end < n && !is_safe_thai_break(chars, end) {
-            end += 1;
-        }
-        // Also avoid consuming a standalone leading consonant if next is dictionary word unless needed.
-        let step_len = end - i;
-        let unknown_cost = if matched_any { step_len + 1 } else { step_len };
-        let cand = (dp[i].0 + unknown_cost, dp[i].1 + 1);
-        if cand < dp[end] {
-            dp[end] = cand;
-            prev[end] = Some((i, false));
-        }
-
-        // If unknown run starts with Thai digits, allow grouping digits together.
-        if ('\u{0E50}'..='\u{0E59}').contains(&chars[i]) {
-            let mut d = i + 1;
-            while d < n && ('\u{0E50}'..='\u{0E59}').contains(&chars[d]) {
-                d += 1;
-            }
-            let cand_d = (dp[i].0, dp[i].1 + 1);
-            if cand_d < dp[d] {
-                dp[d] = cand_d;
-                prev[d] = Some((i, true));
-            }
+/// Byte offsets inside `text` where a line may break between two words.
+/// For renderers (PDF, measuring) that need break opportunities without inserting ZWSP.
+pub fn thai_break_offsets(text: &str, dict: &ThaiDictionary) -> Vec<usize> {
+    let tokens = segment_tokens(text, dict);
+    let mut offsets = Vec::with_capacity(tokens.len());
+    let mut pos = 0;
+    for (idx, t) in tokens.iter().enumerate() {
+        pos += t.text.len();
+        if idx + 1 < tokens.len() {
+            offsets.push(pos);
         }
     }
-
-    // Reconstruct path backwards.
-    let mut raw = Vec::new();
-    let mut cur = n;
-    while cur > 0 {
-        if let Some((start, in_dict)) = prev[cur] {
-            raw.push((start, cur, in_dict));
-            cur = start;
-        } else {
-            raw.push((0, cur, false));
-            break;
-        }
-    }
-    raw.reverse();
-
-    // Merge consecutive unknown single-cluster pieces so unknown names/loanwords stay intact.
-    let mut merged: Vec<Token> = Vec::new();
-    for (start, end, in_dict) in raw {
-        let piece: String = chars[start..end].iter().collect();
-        if !in_dict {
-            if let Some(last) = merged.last_mut() {
-                if last.is_thai && !last.in_dictionary && !is_thai_digit_word(&piece) && !is_thai_digit_word(&last.text) {
-                    last.text.push_str(&piece);
-                    continue;
-                }
-            }
-        }
-        // Keep Thai consonant cluster intact: single consonant alone rarely stands as a word when glued.
-        merged.push(Token {
-            text: piece,
-            is_thai: true,
-            is_whitespace: false,
-            in_dictionary: in_dict,
-        });
-    }
-
-    // Guard check: is_thai_consonant used for readability in future refinements.
-    let _ = is_thai_consonant;
-    merged
+    offsets
 }
 
 fn is_thai_digit_word(s: &str) -> bool {

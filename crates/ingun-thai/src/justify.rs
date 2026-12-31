@@ -1,5 +1,5 @@
 use crate::dictionary::ThaiDictionary;
-use crate::segmenter::{segment_tokens, Token};
+use crate::segmenter::{is_thai_combining_mark, segment_tokens, Token};
 use serde::{Deserialize, Serialize};
 
 /// Zero-Width Space (ZWSP) used by Word/HTML/PDF renderers for natural Thai line breaks.
@@ -13,6 +13,15 @@ pub struct JustifiedLine {
     pub total_width: f32,
     pub is_last_line: bool,
     pub rendered: String,
+    /// Number of visible character clusters on the line (tone marks and vowels above or
+    /// below a consonant belong to that consonant's cluster).
+    #[serde(default)]
+    pub cluster_count: usize,
+    /// Extra space to add after every cluster except the last one, the way Microsoft Word
+    /// lays out `thaiDistribute` (จัดกระจายแบบไทย): the slack is spread over all characters,
+    /// not only over the few spaces in a Thai line. Zero on the last line of a paragraph.
+    #[serde(default)]
+    pub gap_per_cluster: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +50,14 @@ pub fn insert_thai_word_breaks(text: &str, dict: &ThaiDictionary) -> String {
         }
     }
     out
+}
+
+/// Counts visible character clusters: combining vowels and tone marks do not start a new
+/// cluster, and ZWSP is not visible.
+pub fn count_clusters(text: &str) -> usize {
+    text.chars()
+        .filter(|&c| c != ZWSP && !is_thai_combining_mark(c))
+        .count()
 }
 
 /// Estimates visual Thai glyph width (combining marks take zero advance width).
@@ -101,6 +118,8 @@ pub fn thai_distributed_justify(
                 total_width: 0.0,
                 is_last_line: true,
                 rendered: String::new(),
+                cluster_count: 0,
+                gap_per_cluster: 0.0,
             });
             continue;
         }
@@ -148,12 +167,20 @@ pub fn thai_distributed_justify(
                 0.0
             };
             let rendered = line_words.join(&ZWSP.to_string());
+            let cluster_count: usize = line_words.iter().map(|w| count_clusters(w)).sum();
+            let gap_per_cluster = if !is_last && cluster_count > 1 {
+                slack / (cluster_count - 1) as f32
+            } else {
+                0.0
+            };
             lines.push(JustifiedLine {
                 words: line_words,
                 gap_per_break,
                 total_width: line_w,
                 is_last_line: is_last,
                 rendered,
+                cluster_count,
+                gap_per_cluster,
             });
         }
     }
