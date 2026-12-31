@@ -1,7 +1,9 @@
 mod cloud;
 mod db;
+mod kean;
 mod routes;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use axum::Router;
 use db::{hash_secret, init_cloud_tables, init_db, AppState};
@@ -11,6 +13,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
+
+/// IngUn Kean on the web: the same Rust document engine the apps use.
+fn kean_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/kean/health", get(kean::health))
+        .route("/api/kean/kean_import_docx", post(kean::import_docx))
+        .route("/api/kean/kean_export_docx", post(kean::export_docx))
+        .route("/api/kean/kean_export_pdf", post(kean::export_pdf))
+        .route("/api/kean/thai_segment", post(kean::thai_segment))
+        .route("/api/kean/legacy_inspect_base64", post(kean::legacy_inspect))
+        .layer(DefaultBodyLimit::max(kean::MAX_BODY_BYTES))
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -56,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/login", post(cloud::login))
         .route("/api/cloud/files", get(cloud::list_files).post(cloud::save_file))
         .route("/api/cloud/files/{id}", get(cloud::get_file))
+        .merge(kean_routes())
         .fallback_service(ServeDir::new(static_dir).append_index_html_on_directories(true))
         .layer(cors)
         .with_state(state);

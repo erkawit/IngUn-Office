@@ -445,7 +445,16 @@ html, body {
 }
 .doc-page-inner.para-marks p::after { content: "¶"; color: rgba(43,87,154,0.45); font-size: 0.8em; margin-left: 3px; }
 .doc-page-inner p { margin: 0; }
+/* จัดกระจายแบบไทย: thai-layout.js spreads each line over all characters like Word.
+   `justify` is only what shows before it runs and in the paragraph being typed in. */
 .doc-page-inner .thai-dist { text-align: justify; text-justify: inter-character; }
+.doc-page-inner span.tdj { white-space: inherit; }
+.tdj-on .doc-page-inner .thai-dist, .tdj-on .doc-page-inner [data-jc="thaiDistribute"], .tdj-on .doc-page-inner [data-jc="distribute"] { text-align: left !important; }
+/* Thai lines break only at the word boundaries thai-layout.js marks (U+200B), never in
+   the middle of a word or between a consonant and its vowel. Overrides WebKit's
+   `-webkit-line-break: after-white-space` for editable text. */
+.doc-page-inner, .doc-page-inner * { word-break: keep-all; line-break: auto; -webkit-line-break: auto; }
+.doc-page-inner .doc-table td, .doc-page-inner .doc-table th { word-break: keep-all; overflow-wrap: break-word; }
 .doc-page-inner img { max-width: 100%; height: auto; }
 .doc-float-img { position: absolute; pointer-events: none; mix-blend-mode: multiply; }
 .doc-float-txbx {

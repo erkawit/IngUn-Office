@@ -1,4 +1,7 @@
+// Desktop/Android app only (native save dialog, print). Document work goes through
+// KeanEngine (kean-doc.js), which also works in the browser through the IngUn server.
 const invoke = window.__TAURI__?.core?.invoke;
+const engine = (cmd, args) => KeanEngine.call(cmd, args);
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -172,6 +175,8 @@ function openEditor(title, html, customMargins) {
   $('#editorShell').hidden = false;
   $('#docTitle').value = title;
   $('#pagesContainer').innerHTML = html;
+  // A new or recent document has no original .docx behind it; handleOpenFile sets one.
+  KeanDoc.forgetSource();
   applyMargins(customMargins || margins);
   $$('.doc-page-inner').forEach((el) => {
     el.setAttribute('contenteditable', 'true');
@@ -182,6 +187,7 @@ function openEditor(title, html, customMargins) {
   renderComments();
   const firstEdit = $('.doc-page-inner');
   if (firstEdit) firstEdit.focus();
+  ThaiLayout.schedule(50);
 }
 
 function goHome() {
@@ -473,6 +479,10 @@ function syncRibbonFromCursor() {
   $('[data-cmd="bold"]')?.classList.toggle('active', isBold);
   $('[data-cmd="italic"]')?.classList.toggle('active', isItalic);
   $('[data-cmd="underline"]')?.classList.toggle('active', isUnder);
+  if (lastActivePara) {
+    const jc = lastActivePara.dataset.jc || (lastActivePara.classList.contains('thai-dist') ? 'thaiDistribute' : '');
+    $('#btnThaiDist')?.classList.toggle('active', jc === 'thaiDistribute' || jc === 'distribute');
+  }
 }
 document.addEventListener('selectionchange', syncRibbonFromCursor);
 
@@ -497,51 +507,22 @@ function updateStats() {
 }
 
 function collectDoc() {
-  const title = $('#docTitle').value.trim() || 'Document1';
-  const paragraphs = [];
-  let idx = 0;
-  $$('.doc-page-inner p, .doc-page-inner h1, .doc-page-inner h2').forEach((el) => {
-    if (el.closest('table')) return;
-    const t = (el.innerText || '').trim();
-    if (!t) return;
-    idx++;
-    const cs = getComputedStyle(el);
-    const align = el.classList.contains('thai-dist') || cs.textAlign === 'justify'
-      ? 'thai_distribute' : cs.textAlign === 'center' ? 'center' : cs.textAlign === 'right' ? 'right' : 'left';
-    paragraphs.push({
-      id: `p${idx}`, text: t,
-      style: {
-        font_family: $('#fontFamily').value,
-        font_size: parseFloat($('#fontSize').value) || 16,
-        color: $('#textColor').value || '#111827',
-        bold: cs.fontWeight === '700' || el.tagName.startsWith('H'),
-        italic: cs.fontStyle === 'italic',
-        underline: false, align,
-        line_height: parseFloat($('#lineSpacing').value) || 1.08,
-        space_before: 0, space_after: 0,
-        heading_level: el.tagName === 'H1' ? 1 : el.tagName === 'H2' ? 2 : 0,
-      },
-      indent_left_pt: 0, first_line_pt: 0, runs: [], page_break_before: false,
-    });
+  return KeanDoc.collect({
+    title: $('#docTitle').value.trim() || 'Document1',
+    author: cloudUser?.name || 'IngUn Kean User',
+    margins,
+    sarabunType: $('#sbSarabun').textContent,
   });
-  if (!paragraphs.length) {
-    paragraphs.push({
-      id: 'p1', text: getAllText().trim() || ' ',
-      style: { font_family: $('#fontFamily').value, font_size: 16, color: '#111827', bold: false, italic: false, underline: false, align: 'left', line_height: 1.08, space_before: 0, space_after: 0, heading_level: 0 },
-      indent_left_pt: 0, first_line_pt: 0, runs: [], page_break_before: false,
-    });
+}
+
+// Word files use TH Sarabun; without it on this device, lines break in other places
+// than in Word (the font is narrower than the fallback). Tell the user once per file.
+function warnIfThaiFontMissing() {
+  const used = new Set($$('.doc-page-inner [style*="font-family"], .doc-page-inner').map((el) => (getComputedStyle(el).fontFamily || '').split(',')[0].replace(/["']/g, '').trim()));
+  const missing = [...used].filter((f) => /sarabun/i.test(f) && !ThaiLayout.fontAvailable(f));
+  if (missing.length) {
+    showToast(`เครื่องนี้ไม่มีฟอนต์ ${missing[0]} การตัดบรรทัดบนจอจึงอาจต่างจาก Word (ไฟล์ที่บันทึกยังใช้ฟอนต์เดิม)`);
   }
-  const tables = [];
-  $$('.doc-page-inner table').forEach((tbl, ti) => {
-    const rows = [...tbl.rows].map((r) => [...r.cells].map((c) => (c.innerText || '').trim()));
-    if (rows.length) tables.push({ id: `t${ti + 1}`, rows, rich_rows: [], col_widths_pct: [], has_borders: true });
-  });
-  return {
-    title, author: cloudUser?.name || 'IngUn Kean User', page_size: 'A4', margins,
-    sarabun_type: $('#sbSarabun').textContent, paragraphs, tables, blocks: [], rendered_html: null,
-    page_count_estimate: $$('.doc-page').length, image_count: $$('.doc-page-inner img').length,
-    garuda_detected: $$('.doc-page-inner img').length > 0, source_format: 'docx',
-  };
 }
 
 async function handleOpenFile(file) {
@@ -555,18 +536,22 @@ async function handleOpenFile(file) {
     saveRecent(title, $('#pagesContainer').innerHTML, file.name);
     return;
   }
-  if (!invoke) return showToast('กรุณาเปิดผ่านแอป IngUn Kean.app');
+  if (!(await KeanEngine.available())) return showToast('เปิดไฟล์ Word ได้ในแอป IngUn Kean หรือผ่านเว็บ IngUn Office');
   const b64 = b64FromBytes(buf);
   if (ext === 'doc') {
-    const info = await invoke('legacy_inspect_base64', { extension: ext, base64Data: b64 });
+    const info = await engine('legacy_inspect_base64', { extension: ext, base64Data: b64 });
     const html = (info.extracted_strings || []).map((s) => `<p>${escapeHtml(s)}</p>`).join('');
     openEditor(title, `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true">${html}</div><div class="doc-page-num">หน้า 1 / 1</div></div>`);
     showToast(`ตรวจไฟล์ .doc รุ่นเก่าแล้ว (${info.container_type})`);
     return;
   }
   try {
-    const doc = await invoke('kean_import_docx', { base64Data: b64 });
+    const doc = await engine('kean_import_docx', { base64Data: b64 });
     openEditor(title, doc.rendered_html || TEMPLATES.blank.html, doc.margins);
+    // Keep the original file: saving rewrites only what was edited.
+    KeanDoc.markOpened($('#pagesContainer'), b64);
+    ThaiLayout.schedule(50);
+    warnIfThaiFontMissing();
     $('#sbSarabun').textContent = doc.sarabun_type || 'เอกสารทั่วไป';
     const banner = $('#importBanner');
     banner.hidden = false;
@@ -581,10 +566,10 @@ async function handleOpenFile(file) {
 async function saveDocx(toDownloads = false) {
   const doc = collectDoc();
   saveRecent(doc.title, $('#pagesContainer').innerHTML, 'บันทึกในเครื่อง');
-  if (!invoke) return showToast('บันทึกในรายการล่าสุดแล้ว (ส่งออก .docx ใช้ได้ในแอป)');
+  if (!(await KeanEngine.available())) return showToast('บันทึกในรายการล่าสุดแล้ว (ส่งออก .docx ได้ในแอปหรือผ่านเว็บ IngUn Office)');
   try {
-    const b64 = await invoke('kean_export_docx', { doc });
-    if (toDownloads) {
+    const b64 = await engine('kean_export_docx', { doc });
+    if (toDownloads && invoke) {
       const dest = await invoke('kean_save_file_dialog', { filename: `${doc.title}.docx`, base64Data: b64 });
       showToast(`บันทึกแล้วที่ ${dest}`);
     } else {
@@ -599,9 +584,9 @@ async function saveDocx(toDownloads = false) {
 
 async function exportPdf() {
   const doc = collectDoc();
-  if (!invoke) return window.print();
+  if (!(await KeanEngine.available())) return window.print();
   try {
-    const b64 = await invoke('kean_export_pdf', { doc });
+    const b64 = await engine('kean_export_pdf', { doc });
     downloadBase64(b64, `${doc.title}.pdf`, 'application/pdf');
     showToast('ส่งออก PDF สำเร็จ');
   } catch (e) {
@@ -768,17 +753,22 @@ $('#btnFmtPainter').addEventListener('click', () => {
 function applyAlignment(align) {
   restoreEditorSelection();
   const targets = getTargetBlocks();
+  // data-jc carries Word's exact alignment to the saved file: justify (both) and
+  // Thai distributed (thaiDistribute) look alike on screen but are different in Word.
+  const JC = { left: 'left', center: 'center', right: 'right', justify: 'both', thai: 'thaiDistribute' };
   targets.forEach((p) => {
+    ThaiLayout.release(p);
     p.classList.remove('thai-dist');
     p.style.textJustify = '';
+    p.dataset.jc = JC[align] || 'left';
     if (align === 'thai') {
       p.classList.add('thai-dist');
       p.style.textAlign = 'justify';
-      p.style.textJustify = 'inter-character';
     } else {
       p.style.textAlign = align;
     }
   });
+  ThaiLayout.schedule(50);
   $('#btnThaiDist').classList.toggle('active', align === 'thai');
   $$('[data-align]').forEach((x) => x.classList.toggle('active', x.dataset.align === align));
 }
@@ -856,6 +846,7 @@ function addPage() {
   const c = $$('.doc-page').length + 1;
   const d = document.createElement('div');
   d.className = 'doc-page';
+  d.dataset.userBreak = '1'; // a page the user added: saved as a page break
   d.innerHTML = `<div class="doc-watermark" ${watermarkText ? '' : 'hidden'}>${escapeHtml(watermarkText)}</div><div class="doc-page-inner" contenteditable="true" style="padding:${margins.top_cm}cm ${margins.right_cm}cm ${margins.bottom_cm}cm ${margins.left_cm}cm"><p style="text-align:center">- ${c} -</p><p><br/></p></div><div class="doc-page-num">หน้า ${c} / ${c}</div>`;
   $('#pagesContainer').appendChild(d);
   $$('.doc-page-num').forEach((n, i) => (n.textContent = `หน้า ${i + 1} / ${c}`));
@@ -947,9 +938,9 @@ async function runOrst() {
   $('#orstPane').classList.remove('collapsed');
   const text = getAllText().trim();
   if (!text) return showToast('ไม่มีข้อความให้ตัดคำ');
-  if (!invoke) return showToast('เปิดผ่านแอป IngUn Kean.app เพื่อใช้ตัดคำ Rust ORST');
+  if (!(await KeanEngine.available())) return showToast('ตัดคำได้ในแอป IngUn Kean หรือผ่านเว็บ IngUn Office');
   try {
-    const tokens = await invoke('thai_segment', { text });
+    const tokens = await engine('thai_segment', { text });
     const dictCount = tokens.filter((t) => t.in_dictionary).length;
     $('#orstStats').textContent = `${tokens.length} คำ • ตรงพจนานุกรม ORST: ${dictCount}`;
     $('#orstChips').innerHTML = tokens.slice(0, 260).map((t) => t.text.trim() ? `<span class="tok ${t.in_dictionary ? 'dict' : 'other'}">${escapeHtml(t.text.trim())}</span>` : '').join('');
@@ -1322,6 +1313,18 @@ window.addEventListener('wheel', (e) => {
     setZoom(zoomPct + (e.deltaY < 0 ? 10 : -10));
   }
 }, { passive: false });
+
+// New paragraphs are <p> (not <div>) in every webview, like Word paragraphs.
+document.execCommand('defaultParagraphSeparator', false, 'p');
+ThaiLayout.install();
+// Pasting from this document or from the web: keep formatting, drop our internal markers
+// and anything that could run code.
+$('#pagesContainer').addEventListener('paste', (e) => {
+  const html = e.clipboardData?.getData('text/html');
+  if (!html) return;
+  e.preventDefault();
+  document.execCommand('insertHTML', false, KeanDoc.cleanPastedHtml(html));
+});
 
 // Initialize on Start / Home Screen (NO forced sample file!)
 setGreeting();

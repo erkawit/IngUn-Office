@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 ingun-core = { path = "../ingun-core" }
+ingun-thai = { path = "../ingun-thai" }
+base64 = "0.22"
 axum = "0.8"
 tokio.workspace = true
 tower-http = { version = "0.6", features = ["fs", "cors"] }
