@@ -9,6 +9,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: "Also put every build in a draft GitHub release (stays private until someone publishes it)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -172,9 +177,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - { label: Windows, runner: windows-latest }
-          - { label: macOS, runner: macos-latest }
-          - { label: Linux, runner: ubuntu-22.04 }
+          - { label: Windows, runner: windows-latest, file: Windows-x64 }
+          - { label: macOS, runner: macos-latest, file: macOS-arm64 }
+          - { label: Linux, runner: ubuntu-22.04, file: Linux-x86_64 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -212,9 +217,83 @@ jobs:
           TXT
           ls -la "$out"
 
+      - name: Pack into one archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          case "${{ runner.os }}" in
+            Windows) 7z a -bd "IngUn-Web-${{ matrix.os.file }}.zip" IngUn-Web > /dev/null ;;
+            *)       tar -czf "IngUn-Web-${{ matrix.os.file }}.tar.gz" IngUn-Web ;;
+          esac
+          rm -rf IngUn-Web
+          ls -la
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Web-${{ matrix.os.label }}
-          path: dist/IngUn-Web
+          path: dist/IngUn-Web-*
           if-no-files-found: error
           retention-days: 14
+
+  # Only when started by hand with "draft_release" ticked. The draft is not
+  # public and makes no tag until someone presses Publish on GitHub. File
+  # names carry no version number, so the website's download links (which
+  # use /releases/latest/download/<name>) keep working for every release.
+  release:
+    name: Draft release
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release
+    needs: [desktop, android, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+
+      - name: Give the files stable names
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for id in kean kid kui office; do
+            App="$(tr '[:lower:]' '[:upper:]' <<< "${id:0:1}")${id:1}"
+            cp artifacts/Windows-$id/*.exe        "out/IngUn-$App-Windows-x64-Setup.exe"
+            cp artifacts/macOS-$id/*.zip          "out/IngUn-$App-macOS-universal.zip"
+            cp artifacts/Linux-$id/*.AppImage     "out/IngUn-$App-Linux-x86_64.AppImage"
+            cp artifacts/Linux-$id/*.deb          "out/IngUn-$App-Linux-amd64.deb"
+            cp artifacts/Android-$id/*.apk        "out/IngUn-$App-Android-arm64.apk"
+          done
+          cp artifacts/Web-*/IngUn-Web-* out/
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -la out
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version crates/ingun-kean-app/src-tauri/tauri.conf.json)
+          tag="v$version"
+          # Replace an older draft for the same version; never touch a published release.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          cat > notes.md <<EOF
+          IngUn Office $version (test builds)
+
+          Every app downloads on its own: IngUn Kean (Word), IngUn Kid (Excel), IngUn Kui (PowerPoint) and IngUn Office (opens the apps you installed).
+
+          - Windows: run the -Setup.exe. If "Windows protected your PC" appears, choose More info, then Run anyway.
+          - macOS: unzip, drag the app to Applications, then right-click it and choose Open the first time.
+          - Linux: make the .AppImage executable (chmod +x) and run it, or install the .deb.
+          - Android: install the .apk (arm64). These test builds use a temporary signing key, so remove an older test build before installing a newer one.
+          - Web version: unpack IngUn-Web for your system, run ingun-server and open http://localhost:8787/kean/
+
+          These builds are not signed by Microsoft or Apple yet. SHA256SUMS.txt lists the checksum of every file.
+          EOF
+          sed -i 's/^          //' notes.md
+          gh release create "$tag" out/* --draft --target "$GITHUB_SHA" --title "IngUn Office $version" --notes-file notes.md
