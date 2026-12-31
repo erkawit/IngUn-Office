@@ -1,0 +1,10 @@
+[package]
+name = "ingun-thai"
+description = "Thai word segmentation (ORST-aligned dictionary + TCC syllable-safe DP) and Thai distributed justification for IngUn Office"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true

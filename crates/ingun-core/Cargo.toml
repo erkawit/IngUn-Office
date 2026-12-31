@@ -1,0 +1,18 @@
+[package]
+name = "ingun-core"
+description = "Shared Office/PDF format parsers, exporters, metadata detection, legacy binary inspectors, and suite pricing/updater models for IngUn Office"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+zip.workspace = true
+quick-xml.workspace = true
+lopdf.workspace = true
+base64 = "0.22"

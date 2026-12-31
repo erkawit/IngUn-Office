@@ -1,0 +1,1330 @@
+const invoke = window.__TAURI__?.core?.invoke;
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+let toastTimer;
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 3000);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function b64FromBytes(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+
+function downloadBase64(b64, filename, mime) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ================================================================
+// State & Recent Files (persisted in localStorage)
+// ================================================================
+let margins = { top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 };
+let pageW = 21.0;
+let pageH = 29.7;
+let zoomPct = 100;
+let watermarkText = '';
+let recentDocs = JSON.parse(localStorage.getItem('ingun_kean_recents') || '[]');
+let comments = JSON.parse(localStorage.getItem('ingun_kean_comments') || '[]');
+let activeRecTab = 'recent';
+let formatPainterStyle = null;
+let autoSaveTimer = null;
+
+function saveRecent(title, html, sourceLabel = 'IngUn Kean') {
+  const existing = recentDocs.find((r) => r.title === title);
+  const entry = {
+    id: existing?.id || 'doc_' + Date.now(),
+    title,
+    source: sourceLabel,
+    updatedAt: new Date().toISOString(),
+    pinned: existing?.pinned || false,
+    html: html.length <= 2_500_000 ? html : null,
+  };
+  recentDocs = [entry, ...recentDocs.filter((r) => r.title !== title)].slice(0, 20);
+  try {
+    localStorage.setItem('ingun_kean_recents', JSON.stringify(recentDocs));
+  } catch {
+    // quota fallback: keep metadata only
+    recentDocs = recentDocs.map((r, i) => (i > 4 ? { ...r, html: null } : r));
+    try { localStorage.setItem('ingun_kean_recents', JSON.stringify(recentDocs)); } catch {}
+  }
+  renderRecents();
+}
+
+function renderRecents() {
+  const list = activeRecTab === 'pinned' ? recentDocs.filter((r) => r.pinned) : recentDocs;
+  if (!list.length) {
+    $('#recentList').innerHTML = `<div class="empty-rec">${activeRecTab === 'pinned' ? 'ยังไม่มีเอกสารที่ปักหมุด กดไอคอน 📌 เพื่อปักหมุดเอกสารที่ใช้บ่อย' : 'ยังไม่มีเอกสารล่าสุด — กด “เอกสารเปล่า” หรือ “เปิดจากเครื่อง” เพื่อเริ่มต้น'}</div>`;
+    return;
+  }
+  $('#recentList').innerHTML = list.map((r) => {
+    const dt = new Date(r.updatedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `<div class="rec-row" data-rid="${r.id}">
+      <div class="rec-left">
+        <div class="rec-ico">W</div>
+        <div class="rec-info"><b>${escapeHtml(r.title)}</b><small>${escapeHtml(r.source)}</small></div>
+      </div>
+      <div class="rec-right">
+        <span>${dt}</span>
+        <button class="pin-btn ${r.pinned ? 'pinned' : ''}" data-pin="${r.id}" title="ปักหมุด">📌</button>
+      </div>
+    </div>`;
+  }).join('');
+  $$('[data-pin]').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const doc = recentDocs.find((r) => r.id === b.dataset.pin);
+      if (doc) { doc.pinned = !doc.pinned; localStorage.setItem('ingun_kean_recents', JSON.stringify(recentDocs)); renderRecents(); }
+    })
+  );
+  $$('.rec-row').forEach((row) =>
+    row.addEventListener('click', () => {
+      const doc = recentDocs.find((r) => r.id === row.dataset.rid);
+      if (!doc) return;
+      if (doc.html) openEditor(doc.title, doc.html);
+      else showToast('กรุณากด “เปิดจากเครื่อง” เพื่อเปิดไฟล์ขนาดใหญ่นี้');
+    })
+  );
+}
+
+// ================================================================
+// Start / Home Screen (Image 3)
+// ================================================================
+function setGreeting() {
+  const h = new Date().getHours();
+  $('#startGreeting').textContent = h < 12 ? 'สวัสดีตอนเช้า' : h < 18 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
+}
+
+const TEMPLATES = {
+  blank: {
+    title: 'Document1',
+    margins: { top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 },
+    html: `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true" spellcheck="false"><p><br/></p></div><div class="doc-page-num">หน้า 1 / 1</div></div>`,
+  },
+  memo: {
+    title: 'บันทึกข้อความ',
+    margins: { top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 },
+    html: `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true" spellcheck="false" style="font-family:'TH SarabunPSK','TH SarabunIT๙',sans-serif;font-size:16pt;line-height:1.08;">
+      <p style="text-align:center;color:#605e5c;font-size:10pt;border:1px dashed #a19f9d;width:62px;padding:6px 0;margin-bottom:4pt;">ครุฑ 1.5 ซม.</p>
+      <p style="text-align:center;font-size:29pt;font-weight:700;margin-top:-26pt;margin-bottom:8pt;">บันทึกข้อความ</p>
+      <p><b>ส่วนราชการ</b>&nbsp;&nbsp;...........................................................................................</p>
+      <p><b>ที่</b>&nbsp;&nbsp;...........................................&emsp;&emsp;&emsp;<b>วันที่</b>&nbsp;&nbsp;${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <p style="border-bottom:1px solid #323130;padding-bottom:4pt;margin-bottom:10pt;"><b>เรื่อง</b>&nbsp;&nbsp;...........................................................................................................</p>
+      <p>เรียน&nbsp;&nbsp;...................................................</p>
+      <p class="thai-dist" style="text-indent:2.5cm;margin-top:6pt;">ด้วย...</p>
+    </div><div class="doc-page-num">หน้า 1 / 1</div></div>`,
+  },
+  external: {
+    title: 'หนังสือภายนอก',
+    margins: { top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 },
+    html: `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true" spellcheck="false" style="font-family:'TH SarabunPSK','TH SarabunIT๙',sans-serif;font-size:16pt;line-height:1.08;">
+      <p style="text-align:center;color:#605e5c;font-size:10pt;border:1px dashed #a19f9d;width:96px;margin:0 auto 10pt auto;padding:18px 0;">ครุฑ 3.0 ซม.</p>
+      <p>ที่&nbsp;&nbsp;.................................&emsp;&emsp;&emsp;&emsp;&emsp;ส่วนราชการเจ้าของหนังสือ</p>
+      <p style="text-align:center;margin-top:8pt;">วันที่&nbsp;&nbsp;${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <p style="margin-top:8pt;">เรื่อง&nbsp;&nbsp;..................................................................</p>
+      <p>เรียน&nbsp;&nbsp;..................................................................</p>
+      <p class="thai-dist" style="text-indent:2.5cm;margin-top:8pt;">ด้วย...</p>
+    </div><div class="doc-page-num">หน้า 1 / 1</div></div>`,
+  },
+  court17: {
+    title: 'แบบฟอร์มศาล (17pt)',
+    margins: { top_cm: 1.5, right_cm: 1.5, bottom_cm: 1.5, left_cm: 2.5 },
+    html: `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true" spellcheck="false" style="font-family:'TH SarabunIT๙','TH SarabunPSK',sans-serif;font-size:17pt;line-height:1.05;">
+      <p style="text-align:center;font-weight:700;">รายงานเจ้าหน้าที่</p>
+      <p style="text-align:center;">ศาลจังหวัด..................................</p>
+      <p style="text-align:center;">คดีหมายเลขดำที่ ................../๒๕๖๙</p>
+      <p style="text-indent:2.5cm;margin-top:10pt;">ข้าพเจ้า .......................................... ตำแหน่ง ..........................................</p>
+    </div><div class="doc-page-num">หน้า 1 / 1</div></div>`,
+  },
+  report: {
+    title: 'รายงานสรุป',
+    margins: { top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 },
+    html: `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true" spellcheck="false" style="font-family:'TH SarabunPSK','TH SarabunIT๙',sans-serif;font-size:16pt;line-height:1.15;">
+      <h1 style="color:#2b579a;margin:0 0 6pt 0;font-size:24pt;">หัวข้อรายงาน</h1>
+      <p style="color:#605e5c;margin:0 0 12pt 0;">จัดทำโดย • วันที่ ${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <h2 style="color:#1e3f73;font-size:18pt;margin:10pt 0 4pt 0;">1. บทนำ</h2>
+      <p class="thai-dist">พิมพ์เนื้อหารายงานที่นี่...</p>
+    </div><div class="doc-page-num">หน้า 1 / 1</div></div>`,
+  },
+};
+
+function openEditor(title, html, customMargins) {
+  $('#startScreen').hidden = true;
+  $('#editorShell').hidden = false;
+  $('#docTitle').value = title;
+  $('#pagesContainer').innerHTML = html;
+  applyMargins(customMargins || margins);
+  $$('.doc-page-inner').forEach((el) => {
+    el.setAttribute('contenteditable', 'true');
+    if ($('#chkGridlines').checked) el.classList.add('gridlines');
+    if ($('#chkParaMarks').checked) el.classList.add('para-marks');
+  });
+  updateStats();
+  renderComments();
+  const firstEdit = $('.doc-page-inner');
+  if (firstEdit) firstEdit.focus();
+}
+
+function goHome() {
+  saveRecent($('#docTitle').value.trim() || 'Document1', $('#pagesContainer').innerHTML);
+  $('#editorShell').hidden = true;
+  $('#startScreen').hidden = false;
+  setGreeting();
+  renderRecents();
+}
+
+$$('.tpl-card').forEach((c) =>
+  c.addEventListener('click', () => {
+    const t = TEMPLATES[c.dataset.tpl] || TEMPLATES.blank;
+    openEditor(t.title, t.html, t.margins);
+  })
+);
+$$('.snav-btn[data-snav]').forEach((b) =>
+  b.addEventListener('click', () => {
+    $$('.snav-btn[data-snav]').forEach((x) => x.classList.toggle('active', x === b));
+    if (b.dataset.snav === 'open') $('#fileInput').click();
+    if (b.dataset.snav === 'new') openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins);
+  })
+);
+$$('.rectab').forEach((b) =>
+  b.addEventListener('click', () => {
+    activeRecTab = b.dataset.rectab;
+    $$('.rectab').forEach((x) => x.classList.toggle('active', x === b));
+    renderRecents();
+  })
+);
+$('#startOpenFileBtn').addEventListener('click', () => $('#fileInput').click());
+$('#startSignInBtn').addEventListener('click', () => $('#accountModal').hidden = false);
+$('#startBtnAccount').addEventListener('click', () => $('#accountModal').hidden = false);
+$('#startBtnSarabun').addEventListener('click', () => showSarabunGuide());
+$('#startBtnShortcuts').addEventListener('click', () => showShortcutsGuide());
+$('#btnBackHome').addEventListener('click', goHome);
+$('#btnFileHome').addEventListener('click', goHome);
+
+// ================================================================
+// Dual Rulers (Horizontal TOP + Vertical LEFT)
+// ================================================================
+function applyMargins(m) {
+  margins = {
+    top_cm: Math.max(0.2, Math.min(6, Number(m.top_cm) || 2.5)),
+    right_cm: Math.max(0.2, Math.min(6, Number(m.right_cm) || 2.0)),
+    bottom_cm: Math.max(0.0, Math.min(6, Number(m.bottom_cm) ?? 2.0)),
+    left_cm: Math.max(0.2, Math.min(6, Number(m.left_cm) || 3.0)),
+  };
+  document.documentElement.style.setProperty('--m-top', String(margins.top_cm));
+  document.documentElement.style.setProperty('--m-right', String(margins.right_cm));
+  document.documentElement.style.setProperty('--m-bottom', String(margins.bottom_cm));
+  document.documentElement.style.setProperty('--m-left', String(margins.left_cm));
+  $('#mTop').value = margins.top_cm.toFixed(1);
+  $('#mRight').value = margins.right_cm.toFixed(1);
+  $('#mBot').value = margins.bottom_cm.toFixed(1);
+  $('#mLeft').value = margins.left_cm.toFixed(1);
+  $$('.doc-page-inner').forEach((el) => {
+    el.style.padding = `${margins.top_cm}cm ${margins.right_cm}cm ${margins.bottom_cm}cm ${margins.left_cm}cm`;
+  });
+  buildRulers();
+}
+
+function buildRulers() {
+  const flCm = getActiveFirstLineCm();
+  let h = `<div class="ruler-h-inner" id="hRulerInner">`;
+  h += `<div class="margin-shade" id="hShadeL" style="left:0;width:${(margins.left_cm / pageW) * 100}%"></div>`;
+  h += `<div class="margin-shade" id="hShadeR" style="right:0;width:${(margins.right_cm / pageW) * 100}%"></div>`;
+  for (let mm = 0; mm <= pageW * 10; mm += 5) {
+    const pct = (mm / (pageW * 10)) * 100;
+    const maj = mm % 10 === 0;
+    h += `<div class="tick ${maj ? 'major' : ''}" style="left:${pct}%"></div>`;
+    if (maj && mm > 0 && mm < pageW * 10) h += `<div class="rnum" style="left:${pct}%">${mm / 10}</div>`;
+  }
+  h += `<div class="ruler-handle-h" data-rdrag="left" style="left:${(margins.left_cm / pageW) * 100}%" data-tip="กั้นหน้าซ้าย (${margins.left_cm.toFixed(1)} ซม.) — ลากเพื่อปรับระยะขอบกระดาษด้านซ้าย"></div>`;
+  h += `<div class="ruler-handle-h firstline" data-rdrag="firstline" style="left:${((margins.left_cm + flCm) / pageW) * 100}%" data-tip="ย่อหน้าบรรทัดแรก (${flCm.toFixed(1)} ซม.) — ลากเพื่อตั้งระยะเยื้องบรรทัดแรกของย่อหน้า"></div>`;
+  h += `<div class="ruler-handle-h" data-rdrag="right" style="left:${((pageW - margins.right_cm) / pageW) * 100}%" data-tip="กั้นหน้าขวา (${margins.right_cm.toFixed(1)} ซม.) — ลากเพื่อปรับระยะขอบกระดาษด้านขวา"></div>`;
+  h += `</div>`;
+  $('#hRuler').innerHTML = h;
+
+  let v = `<div class="vmargin-shade" id="vShadeT" style="top:0;height:${(margins.top_cm / pageH) * 100}%"></div>`;
+  v += `<div class="vmargin-shade" id="vShadeB" style="bottom:0;height:${(margins.bottom_cm / pageH) * 100}%"></div>`;
+  for (let mm = 0; mm <= pageH * 10; mm += 5) {
+    const pct = (mm / (pageH * 10)) * 100;
+    const maj = mm % 10 === 0;
+    v += `<div class="vt ${maj ? 'major' : ''}" style="top:${pct}%"></div>`;
+    if (maj && mm > 0 && mm < pageH * 10) v += `<div class="vnum" style="top:${pct}%">${mm / 10}</div>`;
+  }
+  v += `<div class="ruler-handle-v" data-rdrag="top" style="top:${(margins.top_cm / pageH) * 100}%" data-tip="ขอบบน (${margins.top_cm.toFixed(1)} ซม.) — ลากเพื่อปรับระยะขอบบนของกระดาษ"></div>`;
+  v += `<div class="ruler-handle-v" data-rdrag="bottom" style="top:${((pageH - margins.bottom_cm) / pageH) * 100}%" data-tip="ขอบล่าง (${margins.bottom_cm.toFixed(1)} ซม.) — ลากเพื่อปรับระยะขอบล่างของกระดาษ"></div>`;
+  $('#vRuler').innerHTML = v;
+
+  bindRulerDragHandles();
+  requestAnimationFrame(syncVerticalRuler);
+}
+
+function getActiveVisiblePage() {
+  const pages = $$('.doc-page');
+  if (!pages.length) return null;
+  const area = $('#canvasArea');
+  const midY = area.getBoundingClientRect().top + area.clientHeight * 0.38;
+  let active = pages[0];
+  let cur = 1;
+  pages.forEach((pg, idx) => {
+    const r = pg.getBoundingClientRect();
+    if (r.top <= midY) { active = pg; cur = idx + 1; }
+  });
+  if (pages.length > 0) $('#sbPage').textContent = `หน้า ${cur} จาก ${pages.length}`;
+  return active;
+}
+
+// Sync BOTH Horizontal & Vertical Rulers pixel-for-pixel to the zoomed A4 page!
+function syncVerticalRuler() {
+  const pg = getActiveVisiblePage();
+  if (!pg) return;
+  const pgRect = pg.getBoundingClientRect();
+
+  const hBox = $('#hRuler')?.getBoundingClientRect();
+  const hInner = $('#hRulerInner');
+  if (hBox && hInner && pgRect.width > 20) {
+    hInner.style.left = `${pgRect.left - hBox.left}px`;
+    hInner.style.width = `${pgRect.width}px`;
+  }
+
+  const vBox = $('#vRulerWrap')?.getBoundingClientRect();
+  const vEl = $('#vRuler');
+  if (vBox && vEl && pgRect.height > 20) {
+    vEl.style.top = `${pgRect.top - vBox.top}px`;
+    vEl.style.height = `${pgRect.height}px`;
+    vEl.style.transform = 'none';
+  }
+}
+$('#canvasArea').addEventListener('scroll', syncVerticalRuler);
+window.addEventListener('resize', syncVerticalRuler);
+
+function getActiveFirstLineCm() {
+  const p = lastActivePara;
+  if (!p) return 0;
+  const ti = parseFloat(getComputedStyle(p).textIndent) || 0;
+  return Math.max(-5, Math.min(14, ti / 37.795));
+}
+
+function bindRulerDragHandles() {
+  $$('[data-rdrag]').forEach((handle) => {
+    handle.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const kind = handle.dataset.rdrag;
+      const pg = getActiveVisiblePage();
+      if (!pg) return;
+      const pgRect = pg.getBoundingClientRect();
+      const guideV = $('#rulerGuideV');
+      const guideH = $('#rulerGuideH');
+
+      const onMove = (me) => {
+        if (kind === 'left' || kind === 'right' || kind === 'firstline') {
+          guideV.hidden = false;
+          const clampedX = Math.max(pgRect.left + 8, Math.min(pgRect.right - 8, me.clientX));
+          guideV.style.left = `${clampedX}px`;
+          const cmFromLeft = ((clampedX - pgRect.left) / pgRect.width) * pageW;
+          if (kind === 'left') {
+            margins.left_cm = Math.round(Math.max(0.4, Math.min(pageW - margins.right_cm - 3, cmFromLeft)) * 10) / 10;
+            handle.style.left = `${(margins.left_cm / pageW) * 100}%`;
+            $('#hShadeL').style.width = `${(margins.left_cm / pageW) * 100}%`;
+          } else if (kind === 'right') {
+            const cmFromRight = pageW - cmFromLeft;
+            margins.right_cm = Math.round(Math.max(0.4, Math.min(pageW - margins.left_cm - 3, cmFromRight)) * 10) / 10;
+            handle.style.left = `${((pageW - margins.right_cm) / pageW) * 100}%`;
+            $('#hShadeR').style.width = `${(margins.right_cm / pageW) * 100}%`;
+          } else if (kind === 'firstline') {
+            const flCm = Math.round(Math.max(-3, Math.min(12, cmFromLeft - margins.left_cm)) * 10) / 10;
+            handle.style.left = `${((margins.left_cm + flCm) / pageW) * 100}%`;
+            getTargetBlocks().forEach((b) => { b.style.textIndent = `${(flCm * 28.3465).toFixed(1)}pt`; });
+          }
+        } else {
+          guideH.hidden = false;
+          const clampedY = Math.max(pgRect.top + 8, Math.min(pgRect.bottom - 8, me.clientY));
+          guideH.style.top = `${clampedY}px`;
+          const cmFromTop = ((clampedY - pgRect.top) / pgRect.height) * pageH;
+          if (kind === 'top') {
+            margins.top_cm = Math.round(Math.max(0.3, Math.min(8, cmFromTop)) * 10) / 10;
+            handle.style.top = `${(margins.top_cm / pageH) * 100}%`;
+            $('#vShadeT').style.height = `${(margins.top_cm / pageH) * 100}%`;
+          } else if (kind === 'bottom') {
+            const cmFromBot = pageH - cmFromTop;
+            margins.bottom_cm = Math.round(Math.max(0.2, Math.min(8, cmFromBot)) * 10) / 10;
+            handle.style.top = `${((pageH - margins.bottom_cm) / pageH) * 100}%`;
+            $('#vShadeB').style.height = `${(margins.bottom_cm / pageH) * 100}%`;
+          }
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        guideV.hidden = true;
+        guideH.hidden = true;
+        if (kind !== 'firstline') {
+          applyMargins(margins);
+          showToast(`ปรับระยะขอบตามไม้บรรทัดแล้ว: ซ้าย ${margins.left_cm} • ขวา ${margins.right_cm} • บน ${margins.top_cm} • ล่าง ${margins.bottom_cm} ซม.`);
+        } else {
+          buildRulers();
+          showToast('ปรับระยะย่อหน้าบรรทัดแรกตามไม้บรรทัดแล้ว');
+        }
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  });
+}
+
+// Track active selection & block inside editor so Ribbon dropdowns/inputs work reliably on inline-styled .docx!
+let savedRange = null;
+let lastActivePara = null;
+
+function captureEditorSelection() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  const node = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+  if (!node || !node.closest?.('.doc-page-inner')) return;
+  savedRange = r.cloneRange();
+  const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+  const blk = anchorEl?.closest?.('p, h1, h2, h3, li');
+  if (blk) lastActivePara = blk;
+}
+
+function restoreEditorSelection() {
+  if (!savedRange) return;
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(savedRange);
+}
+
+function getTargetBlocks() {
+  const allBlocks = $$('.doc-page-inner p, .doc-page-inner h1, .doc-page-inner h2, .doc-page-inner li');
+  if (savedRange && !savedRange.collapsed) {
+    const hit = allBlocks.filter((b) => {
+      try { return savedRange.intersectsNode(b); } catch { return false; }
+    });
+    if (hit.length) return hit;
+  }
+  if (lastActivePara && document.body.contains(lastActivePara)) return [lastActivePara];
+  return allBlocks;
+}
+
+// Live Ribbon Inspector: reflect actual font family, exact pt size, line-height, B/I/U & alignment at cursor!
+function syncRibbonFromCursor() {
+  captureEditorSelection();
+  const sel = window.getSelection();
+  if (!sel || !sel.anchorNode) return;
+  const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  if (!el || !el.closest?.('.doc-page-inner')) return;
+  const cs = getComputedStyle(el);
+  const px = parseFloat(cs.fontSize);
+  if (!isNaN(px) && px > 0 && document.activeElement !== $('#fontSize')) {
+    const pt = Math.round((px * 0.75) * 2) / 2;
+    $('#fontSize').value = String(pt);
+  }
+  const ffRaw = (cs.fontFamily || '').split(',')[0].replace(/['"]/g, '').trim();
+  if (ffRaw && document.activeElement !== $('#fontFamily')) {
+    const opt = [...$('#fontFamily').options].find(
+      (o) => o.value.toLowerCase() === ffRaw.toLowerCase() || (ffRaw.includes('SarabunIT') && o.value.includes('SarabunIT'))
+    );
+    if (opt) $('#fontFamily').value = opt.value;
+  }
+  if (lastActivePara && document.activeElement !== $('#lineSpacing')) {
+    const pcs = getComputedStyle(lastActivePara);
+    const lhPx = parseFloat(pcs.lineHeight);
+    const fsPx = parseFloat(pcs.fontSize) || 21.33;
+    if (!isNaN(lhPx) && lhPx > 0) {
+      const ratio = lhPx / fsPx;
+      let best = $('#lineSpacing').options[0].value;
+      let bestDiff = 99;
+      for (const o of $('#lineSpacing').options) {
+        const d = Math.abs(parseFloat(o.value) - ratio);
+        if (d < bestDiff) { bestDiff = d; best = o.value; }
+      }
+      $('#lineSpacing').value = best;
+    }
+    const flHandle = $('[data-rdrag="firstline"]');
+    if (flHandle) {
+      const flCm = getActiveFirstLineCm();
+      flHandle.style.left = `${((margins.left_cm + flCm) / pageW) * 100}%`;
+    }
+  }
+  const isBold = parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold';
+  const isItalic = cs.fontStyle === 'italic';
+  const isUnder = (cs.textDecorationLine || '').includes('underline') || cs.borderBottomStyle === 'dotted';
+  $('[data-cmd="bold"]')?.classList.toggle('active', isBold);
+  $('[data-cmd="italic"]')?.classList.toggle('active', isItalic);
+  $('[data-cmd="underline"]')?.classList.toggle('active', isUnder);
+}
+document.addEventListener('selectionchange', syncRibbonFromCursor);
+
+// ================================================================
+// Document Stats / Collection / Open / Save / Native Print
+// ================================================================
+function getAllText() {
+  return $$('.doc-page-inner').map((el) => el.innerText || '').join('\n');
+}
+
+function updateStats() {
+  const pages = $$('.doc-page');
+  const txt = getAllText().trim();
+  const words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
+  $('#sbPage').textContent = `หน้า 1 จาก ${pages.length}`;
+  $('#sbWords').textContent = `${words.toLocaleString('th-TH')} คำ`;
+  const headings = $$('.doc-page-inner h1, .doc-page-inner h2, .doc-page-inner b');
+  $('#navList').innerHTML = headings.slice(0, 30).map((el) => {
+    const t = (el.innerText || '').trim();
+    return t.length >= 2 && t.length <= 60 ? `<div class="nav-item">${escapeHtml(t)}</div>` : '';
+  }).join('') || '<div class="nav-item">ยังไม่มีหัวข้อ</div>';
+}
+
+function collectDoc() {
+  const title = $('#docTitle').value.trim() || 'Document1';
+  const paragraphs = [];
+  let idx = 0;
+  $$('.doc-page-inner p, .doc-page-inner h1, .doc-page-inner h2').forEach((el) => {
+    if (el.closest('table')) return;
+    const t = (el.innerText || '').trim();
+    if (!t) return;
+    idx++;
+    const cs = getComputedStyle(el);
+    const align = el.classList.contains('thai-dist') || cs.textAlign === 'justify'
+      ? 'thai_distribute' : cs.textAlign === 'center' ? 'center' : cs.textAlign === 'right' ? 'right' : 'left';
+    paragraphs.push({
+      id: `p${idx}`, text: t,
+      style: {
+        font_family: $('#fontFamily').value,
+        font_size: parseFloat($('#fontSize').value) || 16,
+        color: $('#textColor').value || '#111827',
+        bold: cs.fontWeight === '700' || el.tagName.startsWith('H'),
+        italic: cs.fontStyle === 'italic',
+        underline: false, align,
+        line_height: parseFloat($('#lineSpacing').value) || 1.08,
+        space_before: 0, space_after: 0,
+        heading_level: el.tagName === 'H1' ? 1 : el.tagName === 'H2' ? 2 : 0,
+      },
+      indent_left_pt: 0, first_line_pt: 0, runs: [], page_break_before: false,
+    });
+  });
+  if (!paragraphs.length) {
+    paragraphs.push({
+      id: 'p1', text: getAllText().trim() || ' ',
+      style: { font_family: $('#fontFamily').value, font_size: 16, color: '#111827', bold: false, italic: false, underline: false, align: 'left', line_height: 1.08, space_before: 0, space_after: 0, heading_level: 0 },
+      indent_left_pt: 0, first_line_pt: 0, runs: [], page_break_before: false,
+    });
+  }
+  const tables = [];
+  $$('.doc-page-inner table').forEach((tbl, ti) => {
+    const rows = [...tbl.rows].map((r) => [...r.cells].map((c) => (c.innerText || '').trim()));
+    if (rows.length) tables.push({ id: `t${ti + 1}`, rows, rich_rows: [], col_widths_pct: [], has_borders: true });
+  });
+  return {
+    title, author: cloudUser?.name || 'IngUn Kean User', page_size: 'A4', margins,
+    sarabun_type: $('#sbSarabun').textContent, paragraphs, tables, blocks: [], rendered_html: null,
+    page_count_estimate: $$('.doc-page').length, image_count: $$('.doc-page-inner img').length,
+    garuda_detected: $$('.doc-page-inner img').length > 0, source_format: 'docx',
+  };
+}
+
+async function handleOpenFile(file) {
+  if (!file) return;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const title = file.name.replace(/\.[^.]+$/, '');
+  if (ext === 'txt') {
+    const html = new TextDecoder().decode(buf).split(/\n+/).map((l) => `<p>${escapeHtml(l)}</p>`).join('');
+    openEditor(title, `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true">${html}</div><div class="doc-page-num">หน้า 1 / 1</div></div>`);
+    saveRecent(title, $('#pagesContainer').innerHTML, file.name);
+    return;
+  }
+  if (!invoke) return showToast('กรุณาเปิดผ่านแอป IngUn Kean.app');
+  const b64 = b64FromBytes(buf);
+  if (ext === 'doc') {
+    const info = await invoke('legacy_inspect_base64', { extension: ext, base64Data: b64 });
+    const html = (info.extracted_strings || []).map((s) => `<p>${escapeHtml(s)}</p>`).join('');
+    openEditor(title, `<div class="doc-page" data-page="1"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true">${html}</div><div class="doc-page-num">หน้า 1 / 1</div></div>`);
+    showToast(`ตรวจไฟล์ .doc รุ่นเก่าแล้ว (${info.container_type})`);
+    return;
+  }
+  try {
+    const doc = await invoke('kean_import_docx', { base64Data: b64 });
+    openEditor(title, doc.rendered_html || TEMPLATES.blank.html, doc.margins);
+    $('#sbSarabun').textContent = doc.sarabun_type || 'เอกสารทั่วไป';
+    const banner = $('#importBanner');
+    banner.hidden = false;
+    banner.innerHTML = `<span>✅ <b>${escapeHtml(file.name)}</b> <span class="sarabun-badge">${escapeHtml(doc.sarabun_type || '')}</span> • ${doc.garuda_detected ? '🦅 พบตราครุฑ' : ''} • ${doc.image_count || 0} รูป • ${doc.tables?.length || 0} ตาราง</span><button class="rbtn-sm" onclick="this.parentElement.hidden=true">✕</button>`;
+    saveRecent(title, $('#pagesContainer').innerHTML, file.name);
+    showToast(`เปิด ${file.name} สำเร็จ`);
+  } catch (e) {
+    showToast(`เปิดไฟล์ไม่สำเร็จ: ${e}`);
+  }
+}
+
+async function saveDocx(toDownloads = false) {
+  const doc = collectDoc();
+  saveRecent(doc.title, $('#pagesContainer').innerHTML, 'บันทึกในเครื่อง');
+  if (!invoke) return showToast('บันทึกในรายการล่าสุดแล้ว (ส่งออก .docx ใช้ได้ในแอป)');
+  try {
+    const b64 = await invoke('kean_export_docx', { doc });
+    if (toDownloads) {
+      const dest = await invoke('kean_save_file_dialog', { filename: `${doc.title}.docx`, base64Data: b64 });
+      showToast(`บันทึกแล้วที่ ${dest}`);
+    } else {
+      downloadBase64(b64, `${doc.title}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      showToast('บันทึก .docx สำเร็จ');
+    }
+    $('#saveStatus').textContent = 'บันทึกแล้ว';
+  } catch (e) {
+    showToast(`บันทึกไม่สำเร็จ: ${e}`);
+  }
+}
+
+async function exportPdf() {
+  const doc = collectDoc();
+  if (!invoke) return window.print();
+  try {
+    const b64 = await invoke('kean_export_pdf', { doc });
+    downloadBase64(b64, `${doc.title}.pdf`, 'application/pdf');
+    showToast('ส่งออก PDF สำเร็จ');
+  } catch (e) {
+    showToast(`ส่งออก PDF ไม่สำเร็จ: ${e}`);
+  }
+}
+
+async function printDocument() {
+  const doc = collectDoc();
+  if (!invoke) {
+    window.print();
+    return;
+  }
+  try {
+    const msg = await invoke('kean_print_pdf', { doc });
+    showToast(msg + ' — กด Cmd+P ใน Preview เพื่อสั่งพิมพ์ได้ทันที');
+  } catch (e) {
+    showToast(`สั่งพิมพ์ไม่สำเร็จ: ${e}`);
+  }
+}
+
+// ================================================================
+// Ribbon Controls & ALL Working Word Features
+// ================================================================
+$$('.rtab').forEach((b) =>
+  b.addEventListener('click', () => {
+    $('#tblPickerPop').hidden = true;
+    $$('.rtab').forEach((x) => x.classList.toggle('active', x === b));
+    $$('.rpanel').forEach((p) => p.classList.toggle('active', p.dataset.panel === b.dataset.tab));
+  })
+);
+
+// Toggle borders on the table at cursor (just like Word's Borders button!)
+$('#btnTableBordersToggle').addEventListener('click', () => {
+  const node = window.getSelection()?.anchorNode;
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  const tbl = el?.closest?.('table');
+  if (!tbl) return showToast('วางเคอร์เซอร์ในตารางที่ต้องการเปิด/ปิดเส้นขอบก่อน');
+  const noborder = tbl.classList.toggle('doc-table-noborder');
+  tbl.querySelectorAll('td, th').forEach((cell) => {
+    cell.style.border = noborder ? 'none' : '1px solid #475569';
+  });
+  showToast(noborder ? 'ซ่อนเส้นขอบตารางแล้ว (ไม่มีเส้นขอบ)' : 'แสดงเส้นขอบตารางแล้ว');
+});
+
+function applyExactSize(pt) {
+  const n = Math.max(6, Math.min(96, Number(pt) || 16));
+  $('#fontSize').value = String(n);
+  restoreEditorSelection();
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && savedRange) {
+    const blocks = getTargetBlocks();
+    // If full block(s) or multiple runs selected, update spans inside range or wrap cleanly
+    const frag = savedRange.extractContents();
+    frag.querySelectorAll?.('[style*="font-size"]').forEach((s) => { s.style.fontSize = `${n}pt`; });
+    const wrap = document.createElement('span');
+    wrap.style.fontSize = `${n}pt`;
+    wrap.appendChild(frag);
+    savedRange.insertNode(wrap);
+    sel.removeAllRanges();
+    const nr = document.createRange();
+    nr.selectNodeContents(wrap);
+    sel.addRange(nr);
+    savedRange = nr.cloneRange();
+    if (!blocks.length) $$('.doc-page-inner').forEach((el) => (el.style.fontSize = `${n}pt`));
+  } else {
+    const targets = getTargetBlocks();
+    targets.forEach((b) => {
+      b.style.fontSize = `${n}pt`;
+      b.querySelectorAll('[style*="font-size"]').forEach((s) => { s.style.fontSize = `${n}pt`; });
+    });
+  }
+  showToast(`ปรับขนาดตัวอักษรเป็น ${n} pt แล้ว`);
+}
+$('#fontSize').addEventListener('change', (e) => applyExactSize(e.target.value));
+$('#btnFontGrow').addEventListener('click', () => applyExactSize((parseFloat($('#fontSize').value) || 16) + 1));
+$('#btnFontShrink').addEventListener('click', () => applyExactSize((parseFloat($('#fontSize').value) || 16) - 1));
+
+$('#fontFamily').addEventListener('change', (e) => {
+  const ff = `'${e.target.value}','TH SarabunIT๙','TH SarabunPSK','Sarabun',sans-serif`;
+  restoreEditorSelection();
+  const targets = getTargetBlocks();
+  targets.forEach((b) => {
+    b.style.fontFamily = ff;
+    b.querySelectorAll('[style*="font-family"]').forEach((s) => { s.style.fontFamily = ff; });
+  });
+  showToast(`เปลี่ยนแบบอักษรเป็น ${e.target.value}`);
+});
+
+$('#lineSpacing').addEventListener('change', (e) => {
+  const lh = e.target.value;
+  restoreEditorSelection();
+  const targets = getTargetBlocks();
+  targets.forEach((b) => { b.style.lineHeight = lh; });
+  $$('.doc-page-inner').forEach((el) => { el.style.lineHeight = lh; });
+  showToast(`ปรับระยะห่างระหว่างบรรทัดเป็น ${lh} เท่า (${targets.length} ย่อหน้า)`);
+});
+
+let paraAfterStep = 0;
+$('#btnParaSpaceAfter').addEventListener('click', () => {
+  const steps = [0, 6, 12];
+  paraAfterStep = (paraAfterStep + 1) % steps.length;
+  const pt = steps[paraAfterStep];
+  restoreEditorSelection();
+  getTargetBlocks().forEach((b) => { b.style.marginBottom = `${pt}pt`; });
+  showToast(`ระยะห่างหลังย่อหน้า: ${pt} pt`);
+});
+
+$('#textColor').addEventListener('input', (e) => { restoreEditorSelection(); document.execCommand('foreColor', false, e.target.value); });
+$('#hiliteColor').addEventListener('input', (e) => { restoreEditorSelection(); document.execCommand('hiliteColor', false, e.target.value); });
+$$('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
+  restoreEditorSelection();
+  const cmd = b.dataset.cmd;
+  if (cmd === 'indent' || cmd === 'outdent') {
+    const delta = cmd === 'indent' ? 18 : -18;
+    getTargetBlocks().forEach((blk) => {
+      const cur = (parseFloat(blk.style.paddingLeft) || 0) + delta;
+      blk.style.paddingLeft = `${Math.max(0, cur)}pt`;
+    });
+    return;
+  }
+  document.execCommand(cmd, false, null);
+  syncRibbonFromCursor();
+}));
+$('#btnDottedU').addEventListener('click', () => {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return showToast('ลากคลุมข้อความก่อนใส่เส้นประ');
+  document.execCommand('insertHTML', false, `<span style="border-bottom:1px dotted #323130;">${escapeHtml(sel.toString())}</span>`);
+});
+$('#btnCaseToggle').addEventListener('click', () => {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return showToast('คลุมข้อความก่อนเปลี่ยนพิมพ์ใหญ่/เล็ก');
+  const t = sel.toString();
+  document.execCommand('insertText', false, t === t.toUpperCase() ? t.toLowerCase() : t.toUpperCase());
+});
+$('#btnSortLines').addEventListener('click', () => {
+  const p = $('.doc-page-inner');
+  if (!p) return;
+  const items = [...p.querySelectorAll('p')];
+  if (items.length < 2) return showToast('ต้องมีอย่างน้อย 2 ย่อหน้า');
+  items.sort((a, b) => a.innerText.localeCompare(b.innerText, 'th'));
+  items.forEach((el) => p.appendChild(el));
+  showToast('เรียงลำดับย่อหน้า ก–ฮ / A–Z แล้ว');
+});
+$('#btnFmtPainter').addEventListener('click', () => {
+  if (!formatPainterStyle) {
+    const node = window.getSelection()?.anchorNode?.parentElement;
+    if (!node) return showToast('วางเคอร์เซอร์บนข้อความต้นแบบก่อน');
+    const cs = getComputedStyle(node);
+    formatPainterStyle = { color: cs.color, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, fontSize: cs.fontSize, fontFamily: cs.fontFamily };
+    $('#btnFmtPainter').classList.add('active');
+    showToast('คัดลอกรูปแบบแล้ว — คลุมข้อความปลายทางแล้วกดอีกครั้งเพื่อวางรูปแบบ');
+  } else {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) {
+      document.execCommand('insertHTML', false, `<span style="color:${formatPainterStyle.color};font-weight:${formatPainterStyle.fontWeight};font-style:${formatPainterStyle.fontStyle};font-size:${formatPainterStyle.fontSize};font-family:${formatPainterStyle.fontFamily};">${escapeHtml(sel.toString())}</span>`);
+    }
+    formatPainterStyle = null;
+    $('#btnFmtPainter').classList.remove('active');
+    showToast('วางรูปแบบเรียบร้อย');
+  }
+});
+
+function applyAlignment(align) {
+  restoreEditorSelection();
+  const targets = getTargetBlocks();
+  targets.forEach((p) => {
+    p.classList.remove('thai-dist');
+    p.style.textJustify = '';
+    if (align === 'thai') {
+      p.classList.add('thai-dist');
+      p.style.textAlign = 'justify';
+      p.style.textJustify = 'inter-character';
+    } else {
+      p.style.textAlign = align;
+    }
+  });
+  $('#btnThaiDist').classList.toggle('active', align === 'thai');
+  $$('[data-align]').forEach((x) => x.classList.toggle('active', x.dataset.align === align));
+}
+$$('[data-align]').forEach((b) => b.addEventListener('click', () => applyAlignment(b.dataset.align)));
+$('#btnThaiDist').addEventListener('click', () => {
+  const willOn = !$('#btnThaiDist').classList.contains('active');
+  applyAlignment(willOn ? 'thai' : 'left');
+  showToast(willOn ? 'จัดคำกระจายแบบไทยแล้ว' : 'ยกเลิกจัดคำกระจายแบบไทย');
+});
+$$('.style-card').forEach((c) => c.addEventListener('click', () => {
+  $$('.style-card').forEach((x) => x.classList.remove('active'));
+  c.classList.add('active');
+  const s = c.dataset.style;
+  if (s === 'court17') applyExactSize(17);
+  else if (s === 'normal') applyExactSize(16);
+  else if (s === 'h1') document.execCommand('insertHTML', false, `<h1 style="color:#2b579a;font-size:20pt;margin:8pt 0 3pt 0;">หัวเรื่อง 1</h1>`);
+  else if (s === 'h2') document.execCommand('insertHTML', false, `<h2 style="color:#1e3f73;font-size:17pt;margin:6pt 0 2pt 0;">หัวเรื่อง 2</h2>`);
+  else if (s === 'title') document.execCommand('insertHTML', false, `<p style="font-size:26pt;font-weight:700;text-align:center;">ชื่อเรื่อง</p>`);
+  else if (s === 'memo') document.execCommand('insertHTML', false, `<p style="font-size:29pt;font-weight:700;text-align:center;">บันทึกข้อความ</p>`);
+}));
+
+// Interactive 6x5 Table Picker (body-level fixed popover)
+(function initTablePicker() {
+  const pop = $('#tblPickerPop');
+  let html = '<div class="tp-grid">';
+  for (let r = 1; r <= 5; r++) for (let c = 1; c <= 6; c++) html += `<div class="tp-cell" data-r="${r}" data-c="${c}"></div>`;
+  html += '</div><div class="tp-lbl" id="tpLbl">เลือกขนาดตาราง</div>';
+  pop.innerHTML = html;
+  $('#btnTablePicker').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!pop.hidden) { pop.hidden = true; return; }
+    const rect = $('#btnTablePicker').getBoundingClientRect();
+    pop.style.top = `${rect.bottom + 4}px`;
+    pop.style.left = `${Math.max(8, rect.left)}px`;
+    pop.hidden = false;
+  });
+  document.addEventListener('click', (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== $('#btnTablePicker')) {
+      pop.hidden = true;
+    }
+  });
+  pop.querySelectorAll('.tp-cell').forEach((cell) => {
+    cell.addEventListener('mouseenter', () => {
+      const rr = Number(cell.dataset.r), cc = Number(cell.dataset.c);
+      pop.querySelectorAll('.tp-cell').forEach((x) => x.classList.toggle('hi', Number(x.dataset.r) <= rr && Number(x.dataset.c) <= cc));
+      $('#tpLbl').textContent = `ตาราง ${cc} × ${rr}`;
+    });
+    cell.addEventListener('click', () => {
+      const rr = Number(cell.dataset.r), cc = Number(cell.dataset.c);
+      let t = '<table class="doc-table">';
+      for (let i = 0; i < rr; i++) {
+        t += '<tr>';
+        for (let j = 0; j < cc; j++) t += `<td style="border:1px solid #475569;padding:4px 6px;">${i === 0 ? `<b>หัวข้อ ${j + 1}</b>` : '&nbsp;'}</td>`;
+        t += '</tr>';
+      }
+      t += '</table>';
+      document.execCommand('insertHTML', false, t);
+      pop.hidden = true;
+    });
+  });
+})();
+
+// Insert tools
+$('#btnInsertImage').addEventListener('click', () => $('#imgInput').click());
+$('#imgInput').addEventListener('change', (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => document.execCommand('insertHTML', false, `<img src="${r.result}" style="max-width:260px;height:auto;" />`);
+  r.readAsDataURL(f);
+});
+$('#btnInsertPage').addEventListener('click', addPage);
+$('#btnInsertPageBreak').addEventListener('click', addPage);
+function addPage() {
+  const c = $$('.doc-page').length + 1;
+  const d = document.createElement('div');
+  d.className = 'doc-page';
+  d.innerHTML = `<div class="doc-watermark" ${watermarkText ? '' : 'hidden'}>${escapeHtml(watermarkText)}</div><div class="doc-page-inner" contenteditable="true" style="padding:${margins.top_cm}cm ${margins.right_cm}cm ${margins.bottom_cm}cm ${margins.left_cm}cm"><p style="text-align:center">- ${c} -</p><p><br/></p></div><div class="doc-page-num">หน้า ${c} / ${c}</div>`;
+  $('#pagesContainer').appendChild(d);
+  $$('.doc-page-num').forEach((n, i) => (n.textContent = `หน้า ${i + 1} / ${c}`));
+  updateStats();
+}
+$('#btnInsertPageNum').addEventListener('click', () => document.execCommand('insertHTML', false, `<p style="text-align:center">- ${$$('.doc-page').length} -</p>`));
+$('#btnInsertTextbox').addEventListener('click', () => document.execCommand('insertHTML', false, `<div style="border:1px solid #323130;padding:8px 10px;margin:4pt 0;">ข้อความในกล่อง...</div>`));
+$('#btnInsertGarudaSlot').addEventListener('click', () => document.execCommand('insertHTML', false, `<p style="text-align:center;border:1px dashed #8a8886;width:110px;margin:0 auto 8pt auto;padding:12px 0;font-size:10pt;color:#605e5c;">[ ตราครุฑ ]</p>`));
+$('#btnInsertLink').addEventListener('click', () => {
+  const u = prompt('กรอก URL ที่ต้องการเชื่อมโยง:', 'https://');
+  if (u) document.execCommand('createLink', false, u);
+});
+$('#btnInsertHeader').addEventListener('click', () => {
+  const t = prompt('ข้อความหัวกระดาษ:', 'ส่วนราชการ / ชื่อหน่วยงาน');
+  if (t) $$('.doc-page-inner').forEach((el) => el.insertAdjacentHTML('afterbegin', `<p style="font-size:11pt;color:#605e5c;border-bottom:1px solid #edebe9;margin-bottom:6pt;">${escapeHtml(t)}</p>`));
+});
+$('#btnInsertFooter').addEventListener('click', () => {
+  const t = prompt('ข้อความท้ายกระดาษ:', 'เอกสารจัดทำด้วย IngUn Kean');
+  if (t) $$('.doc-page-inner').forEach((el) => el.insertAdjacentHTML('beforeend', `<p style="font-size:10.5pt;color:#605e5c;border-top:1px solid #edebe9;margin-top:8pt;text-align:center;">${escapeHtml(t)}</p>`));
+});
+$('#btnInsertDotLine').addEventListener('click', () => document.execCommand('insertHTML', false, `<span style="border-bottom:1px dotted #323130;">&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;</span>`));
+$('#btnInsertCheckbox').addEventListener('click', () => document.execCommand('insertText', false, '☐ '));
+$('#btnInsertChecked').addEventListener('click', () => document.execCommand('insertText', false, '☑ '));
+$('#btnInsertHR').addEventListener('click', () => document.execCommand('insertHTML', false, `<hr style="border:0;border-top:1px solid #323130;margin:6pt 0;"/>`));
+$('#btnInsertDate').addEventListener('click', () => document.execCommand('insertText', false, new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })));
+
+// References (TOC / Footnote / ORST)
+$('#btnInsertToc').addEventListener('click', () => {
+  const hs = [...$$('.doc-page-inner h1, .doc-page-inner h2')].map((h, i) => `<div>${i + 1}. ${escapeHtml(h.innerText.trim())}</div>`).join('');
+  if (!hs) return showToast('กรุณากำหนดสไตล์ “หัวเรื่อง 1” หรือ “หัวเรื่อง 2” ก่อนสร้างสารบัญ');
+  $('.doc-page-inner')?.insertAdjacentHTML('afterbegin', `<div style="border:1px solid #d2d0ce;background:#faf9f8;padding:10px 14px;margin-bottom:12pt;"><b>สารบัญ</b>${hs}</div>`);
+  showToast('สร้างสารบัญอัตโนมัติแล้ว');
+});
+$('#btnInsertFootnote').addEventListener('click', () => {
+  const note = prompt('ข้อความเชิงอรรถ:');
+  if (!note) return;
+  document.execCommand('insertHTML', false, `<sup>1</sup>`);
+  $('.doc-page-inner')?.insertAdjacentHTML('beforeend', `<p style="font-size:11pt;color:#605e5c;border-top:1px solid #c8c6c4;margin-top:10pt;">¹ ${escapeHtml(note)}</p>`);
+});
+
+// Mail Merge (REAL CSV!)
+$('#btnInsertMergeField').addEventListener('click', () => document.execCommand('insertText', false, '{{ชื่อ}}'));
+$('#btnMailMerge').addEventListener('click', () => $('#csvMergeInput').click());
+$('#csvMergeInput').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const text = await f.text();
+  const lines = text.split(/\r?\n/).filter(Boolean);
+  if (lines.length < 2) return showToast('ไฟล์ CSV ต้องมีอย่างน้อย 1 แถวหัวข้อ และ 1 แถวข้อมูล');
+  const headers = lines[0].split(',').map((h) => h.trim());
+  const templateHtml = $('.doc-page-inner')?.innerHTML || '';
+  let pagesHtml = '';
+  for (let i = 1; i < Math.min(lines.length, 31); i++) {
+    const vals = lines[i].split(',');
+    let body = templateHtml;
+    headers.forEach((h, c) => { body = body.split(`{{${h}}}`).join(escapeHtml((vals[c] || '').trim())); });
+    pagesHtml += `<div class="doc-page" data-page="${i}"><div class="doc-watermark" hidden></div><div class="doc-page-inner" contenteditable="true">${body}</div><div class="doc-page-num">หน้า ${i} / ${lines.length - 1}</div></div>`;
+  }
+  $('#pagesContainer').innerHTML = pagesHtml;
+  updateStats();
+  showToast(`ผสานจดหมายสำเร็จ ${lines.length - 1} ฉบับ`);
+});
+
+// Comments panel
+function renderComments() {
+  $('#commentList').innerHTML = comments.length
+    ? comments.map((c, i) => `<div class="comment-card">${escapeHtml(c.text)}<small>${escapeHtml(c.author)} • ${escapeHtml(c.at)} <button class="pane-close" data-cdel="${i}">ลบ</button></small></div>`).join('')
+    : '<small style="color:#605e5c">ยังไม่มีข้อคิดเห็น</small>';
+  $$('[data-cdel]').forEach((b) => b.addEventListener('click', () => {
+    comments.splice(Number(b.dataset.cdel), 1);
+    localStorage.setItem('ingun_kean_comments', JSON.stringify(comments));
+    renderComments();
+  }));
+}
+function toggleComments() { $('#commentPane').classList.toggle('collapsed'); }
+['#btnToggleComments', '#btnInsertComment', '#btnAddCommentReview'].forEach((id) => $(id).addEventListener('click', () => { $('#commentPane').classList.remove('collapsed'); $('#commentDraft').focus(); }));
+$('#btnCloseComments').addEventListener('click', () => $('#commentPane').classList.add('collapsed'));
+$('#btnSaveComment').addEventListener('click', () => {
+  const t = $('#commentDraft').value.trim();
+  if (!t) return;
+  comments.unshift({ text: t, author: cloudUser?.name || 'ผู้ใช้ IngUn', at: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) });
+  localStorage.setItem('ingun_kean_comments', JSON.stringify(comments));
+  $('#commentDraft').value = '';
+  renderComments();
+});
+
+// ORST segmentation
+async function runOrst() {
+  $('#orstPane').classList.remove('collapsed');
+  const text = getAllText().trim();
+  if (!text) return showToast('ไม่มีข้อความให้ตัดคำ');
+  if (!invoke) return showToast('เปิดผ่านแอป IngUn Kean.app เพื่อใช้ตัดคำ Rust ORST');
+  try {
+    const tokens = await invoke('thai_segment', { text });
+    const dictCount = tokens.filter((t) => t.in_dictionary).length;
+    $('#orstStats').textContent = `${tokens.length} คำ • ตรงพจนานุกรม ORST: ${dictCount}`;
+    $('#orstChips').innerHTML = tokens.slice(0, 260).map((t) => t.text.trim() ? `<span class="tok ${t.in_dictionary ? 'dict' : 'other'}">${escapeHtml(t.text.trim())}</span>` : '').join('');
+  } catch (e) { showToast(`ตัดคำไม่สำเร็จ: ${e}`); }
+}
+$('#btnRunOrst').addEventListener('click', runOrst);
+$('#btnRefreshOrst').addEventListener('click', runOrst);
+$('#btnToggleOrstQuick').addEventListener('click', runOrst);
+$('#btnCloseOrst').addEventListener('click', () => $('#orstPane').classList.add('collapsed'));
+
+// Design / Layout / View
+$$('[data-wm]').forEach((b) => b.addEventListener('click', () => {
+  watermarkText = b.dataset.wm;
+  $$('.doc-watermark').forEach((w) => { w.textContent = watermarkText; w.hidden = !watermarkText; });
+}));
+$('#pageBgColor').addEventListener('input', (e) => $$('.doc-page').forEach((p) => (p.style.background = e.target.value)));
+$('#btnPageBorder').addEventListener('click', () => $$('.doc-page').forEach((p) => p.classList.toggle('bordered')));
+$('#btnMarginGov').addEventListener('click', () => applyMargins({ top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.0, left_cm: 3.0 }));
+$('#btnMarginNorm').addEventListener('click', () => applyMargins({ top_cm: 2.0, right_cm: 2.0, bottom_cm: 2.0, left_cm: 2.0 }));
+$('#btnMarginNarrow').addEventListener('click', () => applyMargins({ top_cm: 1.2, right_cm: 1.2, bottom_cm: 1.2, left_cm: 1.2 }));
+$('#btnApplyMargins').addEventListener('click', () => applyMargins({ top_cm: $('#mTop').value, right_cm: $('#mRight').value, bottom_cm: $('#mBot').value, left_cm: $('#mLeft').value }));
+let landscape = false;
+$('#btnOrient').addEventListener('click', () => {
+  landscape = !landscape;
+  pageW = landscape ? 29.7 : 21.0; pageH = landscape ? 21.0 : 29.7;
+  $$('.doc-page').forEach((p) => { p.style.width = `${pageW}cm`; p.style.minHeight = `${pageH}cm`; });
+  buildRulers();
+});
+$('#btnSizeA4').addEventListener('click', () => { pageW = 21.0; pageH = 29.7; buildRulers(); });
+$('#btnSizeLetter').addEventListener('click', () => { pageW = 21.59; pageH = 27.94; buildRulers(); });
+$$('[data-cols]').forEach((b) => b.addEventListener('click', () => $$('.doc-page-inner').forEach((el) => el.classList.toggle('cols-2', b.dataset.cols === '2'))));
+
+$('#chkHRuler').addEventListener('change', (e) => $('#hRulerRow').classList.toggle('hidden', !e.target.checked));
+$('#chkVRuler').addEventListener('change', (e) => $('#vRulerWrap').classList.toggle('hidden', !e.target.checked));
+$('#chkGridlines').addEventListener('change', (e) => $$('.doc-page-inner').forEach((el) => el.classList.toggle('gridlines', e.target.checked)));
+$('#chkParaMarks').addEventListener('change', (e) => { $$('.doc-page-inner').forEach((el) => el.classList.toggle('para-marks', e.target.checked)); $('#btnToggleParaMarks').classList.toggle('active', e.target.checked); });
+$('#btnToggleParaMarks').addEventListener('click', () => { $('#chkParaMarks').checked = !$('#chkParaMarks').checked; $('#chkParaMarks').dispatchEvent(new Event('change')); });
+$('#chkNavPane').addEventListener('change', (e) => $('#navPane').classList.toggle('collapsed', !e.target.checked));
+$('#btnCloseNav').addEventListener('click', () => { $('#chkNavPane').checked = false; $('#navPane').classList.add('collapsed'); });
+
+function setViewMode(mode) {
+  document.body.className = mode === 'read' ? 'view-read' : mode === 'web' ? 'view-web' : '';
+  $$('.sb-view-btn').forEach((b) => b.classList.remove('active'));
+  $(mode === 'read' ? '#sbRead' : mode === 'web' ? '#sbWeb' : '#sbPrint').classList.add('active');
+}
+['#btnViewPrint', '#sbPrint'].forEach((id) => $(id).addEventListener('click', () => setViewMode('print')));
+['#btnViewRead', '#sbRead'].forEach((id) => $(id).addEventListener('click', () => setViewMode('read')));
+['#btnViewWeb', '#sbWeb'].forEach((id) => $(id).addEventListener('click', () => setViewMode('web')));
+
+function setZoom(v) {
+  zoomPct = Math.max(50, Math.min(170, Number(v) || 100));
+  document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
+  $('#zoomRange').value = String(zoomPct);
+  $('#sbZoom').textContent = `${zoomPct}%`;
+  syncVerticalRuler();
+}
+$('#zoomRange').addEventListener('input', (e) => setZoom(e.target.value));
+$('#btnZoomOut').addEventListener('click', () => setZoom(zoomPct - 10));
+$('#btnZoomIn').addEventListener('click', () => setZoom(zoomPct + 10));
+$('#btnZoom100').addEventListener('click', () => setZoom(100));
+$('#btnZoomFit').addEventListener('click', () => setZoom(85));
+
+// Guides & Search
+function showSarabunGuide() {
+  $('#guideTitle').textContent = '📘 ระเบียบสำนักนายกรัฐมนตรี ว่าด้วยงานสารบรรณ';
+  $('#guideBody').innerHTML = `<div class="guide-box"><ul><li><b>ฟอนต์:</b> TH SarabunPSK หรือ TH SarabunIT๙</li><li><b>ขนาด:</b> 16 pt (เนื้อหา) • 17 pt (แบบฟอร์มศาลบางประเภท) • 29 pt หนา (“บันทึกข้อความ”)</li><li><b>ระยะขอบ A4:</b> ซ้าย 3.0 ซม. • ขวา 2.0 ซม. • บน 2.5 ซม. • ล่าง 2.0 ซม.</li><li><b>ตราครุฑ:</b> หนังสือภายนอก 3.0 ซม. • บันทึกข้อความ 1.5 ซม.</li><li><b>เลขหน้า:</b> กึ่งกลางบนตั้งแต่หน้า 2 รูปแบบ <code>- 2 -</code></li></ul></div>`;
+  $('#guideModal').hidden = false;
+}
+function showShortcutsGuide() {
+  $('#guideTitle').textContent = '⌨️ คีย์ลัด Microsoft Word ใน IngUn Kean';
+  $('#guideBody').innerHTML = `<div class="guide-box"><ul><li><b>Cmd/Ctrl + S:</b> บันทึก .docx</li><li><b>Cmd/Ctrl + P:</b> พิมพ์เอกสาร (เปิดหน้าต่างพิมพ์จริง)</li><li><b>Cmd/Ctrl + F:</b> ค้นหาและแทนที่</li><li><b>Cmd/Ctrl + B / I / U:</b> หนา / เอียง / ขีดเส้นใต้</li><li><b>Cmd/Ctrl + Z / Y:</b> เลิกทำ / ทำซ้ำ</li><li><b>Cmd/Ctrl + N:</b> เอกสารเปล่าใหม่</li></ul></div>`;
+  $('#guideModal').hidden = false;
+}
+['#btnSarabunGuide', '#btnHelpSarabun'].forEach((id) => $(id).addEventListener('click', showSarabunGuide));
+$('#btnHelpShortcuts').addEventListener('click', showShortcutsGuide);
+['#btnFontGuide', '#btnHelpFonts'].forEach((id) => $(id).addEventListener('click', () => {
+  $('#guideTitle').textContent = '🔤 ฟอนต์ราชการไทย (แหล่งทางการ .go.th / .ac.th)';
+  $('#guideBody').innerHTML = `<div class="guide-box">ใช้ฟอนต์ <code>TH SarabunIT๙</code>, <code>TH SarabunPSK</code> ที่ติดตั้งในเครื่องโดยตรง (ไม่ดาวน์โหลดจากเว็บภายนอกอัตโนมัติ)</div>`;
+  $('#guideModal').hidden = false;
+}));
+
+// Tell Me command palette
+const COMMANDS = [
+  ['พิมพ์เอกสาร (Print)', printDocument],
+  ['บันทึก .docx', () => saveDocx(false)],
+  ['ส่งออก PDF', exportPdf],
+  ['เปิดไฟล์ .docx/.doc', () => $('#fileInput').click()],
+  ['ตัดคำไทย ORST', runOrst],
+  ['ค้นหาและแทนที่', () => ($('#findModal').hidden = false)],
+  ['เพิ่มหน้าใหม่', addPage],
+  ['สร้างสารบัญอัตโนมัติ', () => $('#btnInsertToc').click()],
+  ['ผสานจดหมาย CSV', () => $('#csvMergeInput').click()],
+  ['เพิ่มข้อคิดเห็น', () => $('#btnAddCommentReview').click()],
+  ['แสดง/ซ่อนไม้บรรทัดแนวตั้ง', () => { $('#chkVRuler').checked = !$('#chkVRuler').checked; $('#chkVRuler').dispatchEvent(new Event('change')); }],
+  ['ระเบียบงานสารบรรณ', showSarabunGuide],
+  ['กลับหน้าแรก (Home)', goHome],
+];
+$('#tellMeInput').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  const menu = $('#tellMeMenu');
+  if (!q) { menu.hidden = true; return; }
+  const hits = COMMANDS.filter(([lbl]) => lbl.toLowerCase().includes(q));
+  menu.innerHTML = hits.map(([lbl], i) => `<div class="tm-item" data-tm="${escapeHtml(lbl)}">${escapeHtml(lbl)}</div>`).join('') || '<div class="tm-item">ไม่พบคำสั่ง</div>';
+  menu.hidden = false;
+  menu.querySelectorAll('[data-tm]').forEach((it) => it.addEventListener('click', () => {
+    const found = COMMANDS.find(([l]) => l === it.dataset.tm);
+    if (found) found[1]();
+    menu.hidden = true;
+    $('#tellMeInput').value = '';
+  }));
+});
+
+// Digits, Find/Replace, ReadOnly
+const thD = ['๐','๑','๒','๓','๔','๕','๖','๗','๘','๙'];
+$('#btnToThaiDigits').addEventListener('click', () => $$('.doc-page-inner').forEach((el) => (el.innerHTML = el.innerHTML.replace(/>([^<]+)</g, (_, t) => '>' + t.replace(/[0-9]/g, (d) => thD[d]) + '<'))));
+$('#btnToArabicDigits').addEventListener('click', () => $$('.doc-page-inner').forEach((el) => (el.innerHTML = el.innerHTML.replace(/>([^<]+)</g, (_, t) => '>' + t.replace(/[๐-๙]/g, (d) => thD.indexOf(d)) + '<'))));
+['#btnFindReplace', '#btnFindReplace2'].forEach((id) => $(id).addEventListener('click', () => ($('#findModal').hidden = false)));
+$('#btnDoReplaceAll').addEventListener('click', () => {
+  const f = $('#findText').value, r = $('#replaceText').value;
+  if (f) $$('.doc-page-inner').forEach((el) => (el.innerHTML = el.innerHTML.split(f).join(escapeHtml(r))));
+  $('#findModal').hidden = true;
+  showToast(`แทนที่ “${f}” แล้ว`);
+});
+$('#btnSelectAll').addEventListener('click', () => document.execCommand('selectAll'));
+$('#btnWordCountDlg').addEventListener('click', () => {
+  const t = getAllText().trim();
+  showToast(`หน้า: ${$$('.doc-page').length} • คำ: ${t ? t.split(/\s+/).length : 0} • อักขระ: ${t.replace(/\s/g,'').length}`);
+});
+let ro = false;
+$('#btnReadOnlyToggle').addEventListener('click', () => { ro = !ro; $$('.doc-page-inner').forEach((el) => el.setAttribute('contenteditable', String(!ro))); showToast(ro ? 'ล็อกอ่านอย่างเดียวแล้ว' : 'ปลดล็อกแก้ไขได้แล้ว'); });
+
+// Cloud Account (trusted IngUn API only)
+let cloudToken = localStorage.getItem('ingun_cloud_token') || '';
+let cloudUser = JSON.parse(localStorage.getItem('ingun_cloud_user') || 'null');
+function refreshAccountUi() {
+  if (cloudUser && cloudToken) {
+    $('#accountLabel').textContent = cloudUser.name;
+    $('#startSignInBtn').textContent = cloudUser.name;
+    $('#sbCloud').textContent = `☁️ ${cloudUser.name}`;
+    $('#authPanel').hidden = true;
+    $('#cloudFilesPanel').hidden = false;
+    $('#signedInInfo').textContent = `ลงชื่อเข้าใช้: ${cloudUser.name} (${cloudUser.email})`;
+  } else {
+    $('#accountLabel').textContent = 'ลงชื่อเข้าใช้';
+    $('#startSignInBtn').textContent = 'ลงชื่อเข้าใช้';
+    $('#sbCloud').textContent = 'ออฟไลน์';
+    $('#authPanel').hidden = false;
+    $('#cloudFilesPanel').hidden = true;
+  }
+}
+function safeBase() {
+  const raw = $('#cloudServerUrl').value.trim().replace(/\/$/, '');
+  if (raw.startsWith('https://ingun-office.vercel.app') || raw.startsWith('http://127.0.0.1:') || raw.startsWith('http://localhost:')) return raw;
+  showToast('อนุญาตเฉพาะเซิร์ฟเวอร์ IngUn หรือ Localhost'); return null;
+}
+async function doAuth(ep) {
+  const b = safeBase(); if (!b) return;
+  try {
+    const r = await fetch(`${b}/api/auth/${ep}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('#authEmail').value.trim(), password: $('#authPass').value, name: $('#authName').value.trim() }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    cloudToken = d.token; cloudUser = d.user;
+    localStorage.setItem('ingun_cloud_token', cloudToken);
+    localStorage.setItem('ingun_cloud_user', JSON.stringify(cloudUser));
+    refreshAccountUi(); showToast('เชื่อมต่อ IngUn Account สำเร็จ');
+  } catch (e) { showToast(`Cloud: ${e.message}`); }
+}
+async function uploadCloud() {
+  const b = safeBase();
+  if (!b || !cloudToken) { $('#accountModal').hidden = false; return; }
+  const r = await fetch(`${b}/api/cloud/files`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cloudToken}` }, body: JSON.stringify({ app: 'kean', title: $('#docTitle').value, content_html: $('#pagesContainer').innerHTML }) });
+  showToast(r.ok ? 'บันทึกขึ้น IngUn Cloud สำเร็จ' : 'บันทึกขึ้น Cloud ไม่สำเร็จ');
+}
+async function loadCloud() {
+  const b = safeBase(); if (!b || !cloudToken) return;
+  const r = await fetch(`${b}/api/cloud/files`, { headers: { Authorization: `Bearer ${cloudToken}` } });
+  const d = await r.json();
+  $('#cloudFileList').innerHTML = (d.files || []).map((f) => `<div class="cf-item"><span>📄 ${escapeHtml(f.title)}</span><button class="btn sm primary" data-co="${f.id}">เปิด</button></div>`).join('') || '<small>ยังไม่มีไฟล์</small>';
+  $$('[data-co]').forEach((btn) => btn.addEventListener('click', async () => {
+    const rr = await fetch(`${b}/api/cloud/files/${btn.dataset.co}`, { headers: { Authorization: `Bearer ${cloudToken}` } });
+    const dd = await rr.json();
+    if (dd.content_html) { openEditor(dd.title, dd.content_html); $('#accountModal').hidden = true; }
+  }));
+}
+$('#btnAccount').addEventListener('click', () => { $('#accountModal').hidden = false; refreshAccountUi(); if (cloudToken) loadCloud(); });
+$('#btnFileCloudOpen').addEventListener('click', () => { $('#accountModal').hidden = false; if (cloudToken) loadCloud(); });
+['#btnFileCloudSave', '#btnShareCloud', '#btnUploadCloud'].forEach((id) => $(id).addEventListener('click', uploadCloud));
+$('#btnRefreshCloud').addEventListener('click', loadCloud);
+$('#btnLogin').addEventListener('click', () => doAuth('login'));
+$('#btnRegister').addEventListener('click', () => doAuth('register'));
+$('#btnLogout').addEventListener('click', () => { cloudToken = ''; cloudUser = null; localStorage.removeItem('ingun_cloud_token'); localStorage.removeItem('ingun_cloud_user'); refreshAccountUi(); });
+$('#btnOpenBrowserMode').addEventListener('click', () => window.open('https://ingun-office.vercel.app/kean.html', '_blank', 'noopener,noreferrer'));
+
+// Wire core buttons & shortcuts
+['#btnOpenFile', '#btnFileOpen'].forEach((id) => $(id).addEventListener('click', () => $('#fileInput').click()));
+$('#fileInput').addEventListener('change', (e) => handleOpenFile(e.target.files?.[0]));
+['#btnQuickSave', '#btnFileSave'].forEach((id) => $(id).addEventListener('click', () => saveDocx(false)));
+$('#btnFileSaveDisk').addEventListener('click', () => saveDocx(true));
+$('#btnExportPdf').addEventListener('click', exportPdf);
+$('#btnFilePdf').addEventListener('click', exportPdf);
+['#btnPrint', '#btnFilePrint'].forEach((id) => $(id).addEventListener('click', printDocument));
+$('#btnFileNew').addEventListener('click', () => openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins));
+$('#btnUndo').addEventListener('click', () => document.execCommand('undo'));
+$('#btnRedo').addEventListener('click', () => document.execCommand('redo'));
+$('#btnCopy').addEventListener('click', () => document.execCommand('copy'));
+$('#btnCut').addEventListener('click', () => document.execCommand('cut'));
+$('#btnPaste').addEventListener('click', async () => { try { document.execCommand('insertText', false, await navigator.clipboard.readText()); } catch { showToast('ใช้ Cmd+V / Ctrl+V เพื่อวาง'); } });
+$$('[data-close]').forEach((b) => b.addEventListener('click', () => ($('#' + b.dataset.close).hidden = true)));
+
+// AutoSave on edit
+$('#pagesContainer').addEventListener('input', () => {
+  $('#saveStatus').textContent = 'กำลังแก้ไข...';
+  updateStats();
+  if ($('#chkAutoSave').checked) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      saveRecent($('#docTitle').value.trim() || 'Document1', $('#pagesContainer').innerHTML, 'บันทึกอัตโนมัติ');
+      $('#saveStatus').textContent = 'บันทึกแล้ว';
+    }, 1200);
+  }
+});
+
+// ================================================================
+// Rich Microsoft Office ScreenTips (instant hover menu descriptions!)
+// ================================================================
+const EXTRA_TIPS = {
+  btnFileHome: ['หน้าแรก', '', 'กลับไปยังหน้าจอเริ่มต้นและรายการเอกสารล่าสุด'],
+  btnFileNew: ['เอกสารเปล่าใหม่', '⌘N / Ctrl+N', 'สร้างกระดาษ A4 เปล่าแผ่นใหม่'],
+  btnFileOpen: ['เปิดไฟล์จากเครื่อง', '⌘O / Ctrl+O', 'เปิดไฟล์ .docx, .doc, .docm, .dotx หรือ .txt'],
+  btnOpenFile: ['เปิดไฟล์เอกสาร', '⌘O / Ctrl+O', 'เลือกไฟล์ Word (.docx / .doc) จากในเครื่อง'],
+  btnFileSave: ['บันทึกเป็น .docx', '⌘S / Ctrl+S', 'บันทึกเอกสารในรูปแบบมาตรฐาน Microsoft Word (.docx)'],
+  btnFileSaveDisk: ['บันทึกลงโฟลเดอร์ Downloads', '', 'บันทึกไฟล์ .docx ลงโฟลเดอร์ Downloads ทันที'],
+  btnFilePrint: ['พิมพ์เอกสาร', '⌘P / Ctrl+P', 'สร้าง PDF และเปิดหน้าต่างสั่งพิมพ์ของระบบ'],
+  btnFilePdf: ['ส่งออกเป็น PDF', '⌘⇧S / Ctrl+Shift+S', 'แปลงเอกสารเป็นไฟล์ PDF พร้อมใช้งาน'],
+  btnExportPdf: ['ส่งออกเป็น PDF', '⌘⇧S / Ctrl+Shift+S', 'บันทึกเอกสารปัจจุบันออกเป็นไฟล์ PDF'],
+  btnPaste: ['วางข้อความ', '⌘V / Ctrl+V', 'วางเนื้อหาจากคลิปบอร์ดลงในตำแหน่งเคอร์เซอร์'],
+  btnCut: ['ตัดข้อความ', '⌘X / Ctrl+X', 'ตัดข้อความที่เลือกเก็บไว้ในคลิปบอร์ด'],
+  btnCopy: ['คัดลอกข้อความ', '⌘C / Ctrl+C', 'คัดลอกข้อความที่เลือกไปยังคลิปบอร์ด'],
+  btnFmtPainter: ['ตัวคัดลอกรูปแบบ', '', 'คัดลอกฟอนต์ สี และขนาดจากข้อความต้นแบบไประบายใส่ข้อความอื่น'],
+  btnFindReplace: ['ค้นหาและแทนที่', '⌘F / Ctrl+F', 'ค้นหาคำในเอกสารและแทนที่อัตโนมัติ'],
+  btnSelectAll: ['เลือกทั้งหมด', '⌘A / Ctrl+A', 'คลุมเลือกเนื้อหาทั้งหมดในหน้ากระดาษ'],
+  btnToggleOrstQuick: ['ตัดคำภาษาไทย ORST', '', 'เปิดแถบวิเคราะห์การตัดคำตามพจนานุกรมราชบัณฑิตยสถาน'],
+  btnTablePicker: ['แทรกตาราง', '', 'คลิกเพื่อเลือกจำนวนคอลัมน์และแถวของตาราง'],
+  btnInsertImage: ['แทรกรูปภาพ', '', 'เลือกรูปภาพจากเครื่องเพื่อแทรกลงในเอกสาร'],
+  btnInsertPage: ['เพิ่มหน้ากระดาษ A4', '', 'เพิ่มแผ่นกระดาษ A4 หน้าถัดไปพร้อมเลขหน้า'],
+  btnInsertPageBreak: ['แทรกตัวแบ่งหน้า', '', 'ขึ้นหน้ากระดาษ A4 แผ่นใหม่ทันที'],
+  btnInsertPageNum: ['แทรกเลขหน้าแบบราชการ', '', 'แทรกเลขหน้ารูปแบบ - 2 - กึ่งกลางตามระเบียบงานสารบรรณ'],
+  btnInsertTextbox: ['แทรกกล่องข้อความ', '', 'สร้างกรอบข้อความสำหรับจัดวางแยกส่วน'],
+  btnInsertGarudaSlot: ['แทรกช่องวางตราครุฑ', '', 'วางกรอบกำหนดตำแหน่งตราครุฑมาตรฐาน 3 ซม. / 1.5 ซม.'],
+  btnInsertLink: ['แทรกลิงก์เชื่อมโยง', '⌘K / Ctrl+K', 'ผูก URL เว็บไซต์เข้ากับข้อความที่เลือก'],
+  btnInsertComment: ['แทรกข้อคิดเห็น', '', 'เปิดแผงบันทึกข้อคิดเห็นประกอบการตรวจเอกสาร'],
+  btnInsertHeader: ['ตั้งค่าหัวกระดาษ', '', 'เพิ่มข้อความส่วนหัวด้านบนของทุกหน้า'],
+  btnInsertFooter: ['ตั้งค่าท้ายกระดาษ', '', 'เพิ่มข้อความส่วนท้ายด้านล่างของทุกหน้า'],
+  btnInsertDotLine: ['แทรกเส้นประกรอกข้อมูล', '', 'แทรกเส้นประสำหรับเว้นช่องว่างให้กรอกข้อมูล'],
+  btnInsertCheckbox: ['แทรกช่องทำเครื่องหมายว่าง ☐', '', 'แทรกสัญลักษณ์กล่องตัวเลือกแบบยังไม่ติ๊ก'],
+  btnInsertChecked: ['แทรกช่องทำเครื่องหมาย ☑', '', 'แทรกสัญลักษณ์กล่องตัวเลือกแบบติ๊กถูกแล้ว'],
+  btnInsertDate: ['แทรกวันที่ไทย', '', 'แทรกวันที่ปัจจุบันรูปแบบภาษาไทย (พ.ศ.)'],
+  btnInsertHR: ['แทรกเส้นคั่นแนวนอน', '', 'แทรกเส้นตรงคั่นแบ่งส่วนเนื้อหา'],
+  btnMarginGov: ['ระยะขอบตามระเบียบงานสารบรรณ', '', 'ซ้าย 3.0 ซม. • ขวา 2.0 ซม. • บน 2.5 ซม. • ล่าง 2.0 ซม.'],
+  btnMarginNorm: ['ระยะขอบปกติ (2.0 ซม.)', '', 'ตั้งระยะขอบทุกด้านเท่ากันที่ 2.0 ซม.'],
+  btnMarginNarrow: ['ระยะขอบแคบ (1.2 ซม.)', '', 'เพิ่มพื้นที่พิมพ์สูงสุด ขอบทุกด้าน 1.2 ซม.'],
+  btnOrient: ['สลับแนวตั้ง / แนวนอน', '', 'หมุนหน้ากระดาษ A4 ระหว่างแนวตั้ง (Portrait) และแนวนอน (Landscape)'],
+  btnZoomOut: ['ย่อขนาดหน้ากระดาษ', '⌘- / Ctrl+-', 'ลดเปอร์เซ็นต์การแสดงผลกระดาษ (ซิงก์กับไม้บรรทัด)'],
+  btnZoomIn: ['ขยายขนาดหน้ากระดาษ', '⌘+ / Ctrl++', 'เพิ่มเปอร์เซ็นต์การแสดงผลกระดาษ (ซิงก์กับไม้บรรทัด)'],
+  btnZoom100: ['ขนาดจริง 100%', '⌘0 / Ctrl+0', 'รีเซ็ตการย่อ/ขยายกลับมาที่ 100%'],
+  btnZoomFit: ['พอดีความกว้างหน้าจอ', '', 'ปรับย่อกระดาษให้มองเห็นเต็มแผ่นสะดวกขึ้น'],
+};
+
+function initScreenTips() {
+  for (const [id, [name, kbd, desc]] of Object.entries(EXTRA_TIPS)) {
+    const el = document.getElementById(id);
+    if (el) el.dataset.tip = `${name}${kbd ? ` (${kbd})` : ''} — ${desc}`;
+  }
+  $$('[title]').forEach((el) => {
+    if (!el.dataset.tip) el.dataset.tip = el.getAttribute('title');
+    el.removeAttribute('title');
+  });
+  $$('.rbtn-big, .rbtn-sm, .rtab, .style-card').forEach((el) => {
+    if (!el.dataset.tip) {
+      const txt = el.innerText.replace(/\s+/g, ' ').trim();
+      if (txt) el.dataset.tip = `${txt} — คลิกเพื่อใช้งานคำสั่งนี้`;
+    }
+  });
+
+  const tipEl = $('#officeTooltip');
+  let tipTimer = null;
+
+  document.addEventListener('mouseover', (e) => {
+    const target = e.target.closest?.('[data-tip], [title]');
+    if (!target) return;
+    if (target.hasAttribute('title') && !target.dataset.tip) {
+      target.dataset.tip = target.getAttribute('title');
+      target.removeAttribute('title');
+    }
+    const raw = target.dataset.tip;
+    if (!raw) return;
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => {
+      const [headPart, ...rest] = raw.split('—');
+      const desc = rest.join('—').trim();
+      const kbdMatch = headPart.match(/\(([^)]*(?:Cmd|Ctrl|⌘)[^)]*)\)/i);
+      const titleClean = headPart.replace(/\(([^)]*(?:Cmd|Ctrl|⌘)[^)]*)\)/i, '').trim();
+      tipEl.innerHTML = `<div class="ot-head"><span>${escapeHtml(titleClean)}</span>${kbdMatch ? `<span class="ot-kbd">${escapeHtml(kbdMatch[1])}</span>` : ''}</div>${desc ? `<div class="ot-desc">${escapeHtml(desc)}</div>` : ''}`;
+      tipEl.hidden = false;
+      const r = target.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - 290, r.left));
+      const top = r.bottom + 8 + 70 > window.innerHeight ? Math.max(8, r.top - 58) : r.bottom + 6;
+      tipEl.style.left = `${left}px`;
+      tipEl.style.top = `${top}px`;
+    }, 140);
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    if (e.target.closest?.('[data-tip]')) {
+      clearTimeout(tipTimer);
+      tipEl.hidden = true;
+    }
+  });
+  document.addEventListener('mousedown', () => { clearTimeout(tipTimer); tipEl.hidden = true; });
+}
+
+function showShortcutsGuide() {
+  $('#guideTitle').textContent = '⌨️ คีย์ลัดทั้งหมดใน IngUn Kean (รองรับทั้ง Ctrl และ Command ⌘)';
+  $('#guideBody').innerHTML = `<div class="guide-box"><ul>
+    <li><b>⌘/Ctrl + S:</b> บันทึกไฟล์ .docx • <b>⌘/Ctrl + Shift + S:</b> ส่งออก PDF</li>
+    <li><b>⌘/Ctrl + O:</b> เปิดไฟล์จากเครื่อง • <b>⌘/Ctrl + N:</b> สร้างเอกสารเปล่าใหม่</li>
+    <li><b>⌘/Ctrl + P:</b> พิมพ์เอกสาร (เปิดหน้าต่างพิมพ์จริง)</li>
+    <li><b>⌘/Ctrl + + (=) / ⌘/Ctrl + - / ⌘/Ctrl + 0:</b> ขยาย / ย่อ / รีเซ็ตขนาดกระดาษ 100% (หรือ ⌘/Ctrl + หมุนลูกกลิ้งเมาส์)</li>
+    <li><b>⌘/Ctrl + B / I / U:</b> ตัวหนา / ตัวเอียง / ขีดเส้นใต้</li>
+    <li><b>⌘/Ctrl + L / E / R / J:</b> ชิดซ้าย / กึ่งกลาง / ชิดขวา / จัดกระจายแบบไทย</li>
+    <li><b>⌘/Ctrl + ] / [:</b> เพิ่ม / ลดขนาดตัวอักษรทีละ 1 pt</li>
+    <li><b>⌘/Ctrl + F / H:</b> ค้นหาและแทนที่ • <b>⌘/Ctrl + Z / Y:</b> เลิกทำ / ทำซ้ำ</li>
+  </ul></div>`;
+  $('#guideModal').hidden = false;
+}
+
+// Complete Keyboard Shortcuts (macOS Command ⌘ + Windows/Linux Ctrl)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $$('.modal').forEach((m) => (m.hidden = true));
+    $('#tblPickerPop').hidden = true;
+    $('#tellMeMenu').hidden = true;
+    return;
+  }
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'o') { e.preventDefault(); $('#fileInput').click(); return; }
+  if (k === 'n') { e.preventDefault(); openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins); return; }
+  if ($('#editorShell').hidden) return;
+
+  if (k === 's' && e.shiftKey) { e.preventDefault(); exportPdf(); }
+  else if (k === 's') { e.preventDefault(); saveDocx(false); }
+  else if (k === 'p') { e.preventDefault(); printDocument(); }
+  else if (k === 'f' || k === 'h') { e.preventDefault(); $('#findModal').hidden = false; $('#findText').focus(); }
+  else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
+  else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
+  else if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
+  else if (e.key === ']') { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) + 1); }
+  else if (e.key === '[') { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) - 1); }
+  else if (k === 'l') { e.preventDefault(); applyAlignment('left'); }
+  else if (k === 'e') { e.preventDefault(); applyAlignment('center'); }
+  else if (k === 'r') { e.preventDefault(); applyAlignment('right'); }
+  else if (k === 'j') { e.preventDefault(); applyAlignment('thai'); }
+  else if (k === 'k') { e.preventDefault(); $('#btnInsertLink').click(); }
+});
+
+// Ctrl / Cmd + Mouse Wheel smooth zoom
+window.addEventListener('wheel', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !$('#editorShell').hidden) {
+    e.preventDefault();
+    setZoom(zoomPct + (e.deltaY < 0 ? 10 : -10));
+  }
+}, { passive: false });
+
+// Initialize on Start / Home Screen (NO forced sample file!)
+setGreeting();
+renderRecents();
+refreshAccountUi();
+initScreenTips();

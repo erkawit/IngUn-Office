@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IngUn Kui (คุย) — สไลด์ ออกแบบ &amp; แก้ไข PDF</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ================================================================
+       1. MICROSOFT POWERPOINT-STYLE START SCREEN
+       ================================================================ -->
+  <div class="start-screen" id="startScreen">
+    <aside class="start-sidebar">
+      <div class="start-brand">
+        <img src="assets/logo.png" alt="IngUn Kui" />
+        <span>IngUn Kui</span>
+      </div>
+      <nav class="start-nav">
+        <button class="snav-btn active" data-snav="home">🏠 <span>หน้าแรก</span></button>
+        <button class="snav-btn" data-snav="new">➕ <span>งานนำเสนอใหม่</span></button>
+        <button class="snav-btn" data-snav="open">📂 <span>เปิด .pptx / .pdf</span></button>
+      </nav>
+      <div class="start-nav-bottom">
+        <button class="snav-btn sm" id="startBtnPdf">📕 เปิดแก้ไขไฟล์ PDF</button>
+        <button class="snav-btn sm" id="startBtnShortcuts">⌨️ คีย์ลัดทั้งหมด</button>
+      </div>
+    </aside>
+
+    <main class="start-main">
+      <div class="start-topbar">
+        <span class="start-app-title">IngUn Kui (คุย) — PowerPoint • Canva Studio • PDF Inspector &amp; Editor</span>
+      </div>
+      <h1 class="start-greeting" id="startGreeting">สวัสดีตอนบ่าย</h1>
+
+      <section class="start-section">
+        <div class="start-sec-head"><h2>สร้างงานนำเสนอใหม่</h2></div>
+        <div class="tpl-grid">
+          <button class="tpl-card" data-tpl="blank">
+            <div class="tpl-thumb" style="background:#ffffff"><b>สไลด์เปล่า 16:9</b></div>
+            <span>งานนำเสนอเปล่า</span>
+          </button>
+          <button class="tpl-card" data-tpl="pitch">
+            <div class="tpl-thumb" style="background:linear-gradient(135deg,#fff7ed,#ffedd5)"><b style="color:#9a3412">Canva Peach</b></div>
+            <span>แนะนำโครงการ (Canva)</span>
+          </button>
+          <button class="tpl-card" data-tpl="gov">
+            <div class="tpl-thumb" style="background:linear-gradient(135deg,#eff6ff,#dbeafe)"><b style="color:#1e3a8a">สรุปรายงานราชการ</b></div>
+            <span>บรรยายสรุปหน่วยงาน</span>
+          </button>
+          <button class="tpl-card" data-tpl="pdf">
+            <div class="tpl-thumb" style="background:#fef2f2"><b style="color:#b91c1c">📕 เปิดไฟล์ PDF</b></div>
+            <span>ตรวจต้นทาง &amp; แก้ไข PDF</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="start-section">
+        <div class="recent-tabs">
+          <button class="rectab active" data-rectab="recent">ล่าสุด</button>
+          <button class="rectab" data-rectab="pinned">ปักหมุด</button>
+          <div class="recent-spacer"></div>
+          <button class="open-browse-btn" id="startOpenBtn">📂 เปิดจากเครื่อง (.pptx / .ppt / .pdf)</button>
+        </div>
+        <div class="recent-list" id="recentList"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================================================================
+       2. FULL MICROSOFT POWERPOINT 365 + CANVA + PDF WORKSPACE
+       ================================================================ -->
+  <div class="ppt-shell" id="editorShell" hidden>
+    <header class="titlebar">
+      <div class="tb-left">
+        <button class="tb-home-btn" id="btnBackHome" title="หน้าแรก — กลับไปยังหน้าเลือกแม่แบบและงานนำเสนอล่าสุด">
+          <img src="assets/logo.png" alt="IngUn Kui" class="app-logo" />
+        </button>
+        <label class="autosave-wrap" title="บันทึกอัตโนมัติ — บันทึกสไลด์ลงรายการล่าสุดอัตโนมัติ">
+          <span>บันทึกอัตโนมัติ</span>
+          <input type="checkbox" id="chkAutoSave" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <div class="qat">
+          <button class="qat-btn" id="btnQuickSave" title="บันทึก .pptx (⌘S / Ctrl+S) — บันทึกเป็นไฟล์ PowerPoint">💾</button>
+          <button class="qat-btn" id="btnUndo" title="เลิกทำ (⌘Z / Ctrl+Z) — ย้อนกลับการแก้ไขสไลด์">↩</button>
+          <button class="qat-btn" id="btnRedo" title="ทำซ้ำ (⌘Y / Ctrl+Y) — ทำซ้ำการแก้ไขสไลด์">↪</button>
+          <button class="qat-btn" id="btnPrint" title="พิมพ์สไลด์ (⌘P / Ctrl+P) — สร้าง PDF และเปิดหน้าต่างพิมพ์">🖨</button>
+          <button class="qat-btn" id="btnStartShow" title="เริ่มนำเสนอเต็มจอ (F5 / ⌘Enter) — แสดงสไลด์แบบเต็มหน้าจอ">▶</button>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <input id="deckTitle" class="deck-title-input" value="Presentation1" title="ชื่องานนำเสนอ — คลิกเพื่อแก้ไขชื่อไฟล์" />
+        <span class="saved-pill" id="deckStatus">พร้อมใช้งาน</span>
+      </div>
+
+      <div class="tb-right">
+        <button class="tb-pill-btn" id="btnOpenFile" title="เปิดไฟล์ (⌘O / Ctrl+O) — รองรับ .pptx, .ppt, .ppsx และ .pdf">📂 เปิด .pptx / .pdf</button>
+        <button class="tb-pill-btn accent" id="btnExportPdf" title="ส่งออก PDF (⌘⇧S / Ctrl+Shift+S) — แปลงสไลด์ทั้งหมดเป็น PDF">ส่งออก PDF</button>
+      </div>
+    </header>
+
+    <!-- Ribbon Tabs -->
+    <nav class="ribbon-tabs">
+      <button class="rtab file-tab" data-tab="file" title="ไฟล์ — สร้างใหม่ เปิด บันทึก พิมพ์ และส่งออก PDF">ไฟล์</button>
+      <button class="rtab active" data-tab="home" title="หน้าแรก — จัดการสไลด์ ข้อความ แบบอักษร ระยะบรรทัด และการจัดแนว">หน้าแรก</button>
+      <button class="rtab" data-tab="insert" title="แทรก — เพิ่มกล่องข้อความ รูปภาพ การ์ด ป้าย Badge และกราฟสไตล์ Canva">แทรก (Canva)</button>
+      <button class="rtab" data-tab="design" title="ออกแบบ — เปลี่ยนสีธีมสไลด์และระยะขอบปลอดภัย">ออกแบบธีม</button>
+      <button class="rtab" data-tab="pdf" title="แก้ไข PDF — ตรวจต้นทางไฟล์ PDF (Word/Excel/PowerPoint/Kean/Kid/Kui) และแก้ไขข้อความ">แก้ไข PDF ละเอียด</button>
+      <button class="rtab" data-tab="view" title="มุมมอง — แสดง/ซ่อนไม้บรรทัด เส้นกึ่งกลาง และย่อ/ขยาย">มุมมอง</button>
+      <button class="rtab" data-tab="show" title="การนำเสนอ — เริ่มนำเสนอเต็มจอและตั้งค่าการแสดงผล">การนำเสนอ</button>
+      <button class="rtab" data-tab="help" title="วิธีใช้ — ดูรายการคีย์ลัดทั้งหมด">วิธีใช้</button>
+    </nav>
+
+    <!-- Ribbon Body -->
+    <section class="ribbon-body">
+      <!-- FILE -->
+      <div class="rpanel" data-panel="file">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnFileHome" title="กลับหน้าแรก — ไปยังหน้าเลือกแม่แบบและไฟล์ล่าสุด"><span>🏠</span><small>หน้าแรก</small></button>
+            <button class="rbtn-big" id="btnNewDeck" title="งานนำเสนอใหม่ (⌘N / Ctrl+N) — สร้างสไลด์เปล่าใหม่"><span>📄</span><small>สร้างใหม่</small></button>
+            <button class="rbtn-big" id="btnFileOpen" title="เปิดไฟล์ (⌘O / Ctrl+O) — เปิดไฟล์ PowerPoint หรือ PDF"><span>📂</span><small>เปิดไฟล์</small></button>
+            <button class="rbtn-big" id="btnFileSave" title="บันทึก .pptx (⌘S / Ctrl+S) — บันทึกไฟล์ PowerPoint"><span>💾</span><small>บันทึก .pptx</small></button>
+            <button class="rbtn-big" id="btnFileSaveDisk" title="บันทึกลง Downloads — บันทึกไฟล์ .pptx ลงโฟลเดอร์ Downloads"><span>⬇️</span><small>บันทึกลง<br/>Downloads</small></button>
+            <button class="rbtn-big accent-orange" id="btnFilePrint" title="พิมพ์สไลด์ (⌘P / Ctrl+P) — เปิดหน้าต่างสั่งพิมพ์จริง"><span>🖨</span><small>พิมพ์จริง</small></button>
+            <button class="rbtn-big" id="btnFilePdf" title="ส่งออก PDF (⌘⇧S / Ctrl+Shift+S) — บันทึกสไลด์เป็น PDF"><span>📕</span><small>ส่งออก PDF</small></button>
+          </div>
+          <div class="rg-label">จัดการไฟล์</div>
+        </div>
+      </div>
+
+      <!-- HOME -->
+      <div class="rpanel active" data-panel="home">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-orange" id="btnAddSlide" title="เพิ่มสไลด์ใหม่ (⌘M / Ctrl+M) — สร้างแผ่นสไลด์ใหม่ต่อท้าย"><span>➕</span><small>สไลด์ใหม่</small></button>
+            <button class="rbtn-big" id="btnDupSlide" title="ทำซ้ำสไลด์ (⌘D / Ctrl+D) — คัดลอกสไลด์ปัจจุบันทั้งแผ่น"><span>⧉</span><small>ทำซ้ำ</small></button>
+            <button class="rbtn-big" id="btnDelSlide" title="ลบสไลด์ — ลบแผ่นสไลด์ปัจจุบันออก"><span>🗑</span><small>ลบสไลด์</small></button>
+          </div>
+          <div class="rg-label">สไลด์</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-stack">
+            <div class="rg-row">
+              <select id="elFont" class="rselect" title="แบบอักษรของวัตถุที่เลือก (รองรับ TH SarabunIT๙ / PSK)">
+                <option value="Sarabun" selected>Sarabun</option>
+                <option value="TH SarabunPSK">TH SarabunPSK</option>
+                <option value="TH SarabunIT๙">TH SarabunIT๙</option>
+                <option value="Tahoma">Tahoma</option>
+              </select>
+              <input type="number" id="elSize" class="size-input" value="24" min="10" max="96" title="ขนาดตัวอักษรของวัตถุที่เลือก (px)" />
+              <button class="rbtn-ico" id="btnElBold" title="ตัวหนา (⌘B / Ctrl+B)"><b>B</b></button>
+              <label class="color-btn" title="สีพื้นหลังของวัตถุที่เลือก">🎨<input type="color" id="elBg" value="#ffedd5" /></label>
+              <label class="color-btn" title="สีตัวอักษรของวัตถุที่เลือก"><b style="color:#dc2626">A</b><input type="color" id="elColor" value="#9a3412" /></label>
+            </div>
+            <div class="rg-row">
+              <button class="rbtn-ico" data-align="left" title="จัดข้อความชิดซ้าย (⌘L / Ctrl+L)">≡L</button>
+              <button class="rbtn-ico" data-align="center" title="จัดข้อความกึ่งกลาง (⌘E / Ctrl+E)">≡C</button>
+              <button class="rbtn-ico" data-align="right" title="จัดข้อความชิดขวา (⌘R / Ctrl+R)">≡R</button>
+              <select id="elLineHeight" class="rselect narrow" title="ระยะห่างระหว่างบรรทัดของกล่องข้อความ">
+                <option value="1.1">↕ 1.1</option>
+                <option value="1.25" selected>↕ 1.25</option>
+                <option value="1.45">↕ 1.45</option>
+                <option value="1.7">↕ 1.7</option>
+              </select>
+              <button class="rbtn-ico" id="btnElDel" title="ลบวัตถุที่เลือก (Delete)">🗑</button>
+            </div>
+          </div>
+          <div class="rg-label">แบบอักษร &amp; ย่อหน้าวัตถุ</div>
+        </div>
+
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnAddText" title="แทรกกล่องข้อความ — คลิกเพื่อเพิ่มข้อความและลากจัดวางอิสระ"><span>T</span><small>ข้อความ</small></button>
+            <button class="rbtn-big" id="btnAddCard" title="แทรกการ์ดพื้นหลังมนสไตล์ Canva"><span>▢</span><small>การ์ด</small></button>
+            <button class="rbtn-big" id="btnAddBadge" title="แทรกป้ายไฮไลต์ทรงแคปซูล"><span>🏷</span><small>ป้าย Badge</small></button>
+          </div>
+          <div class="rg-label">แทรกด่วน</div>
+        </div>
+      </div>
+
+      <!-- INSERT -->
+      <div class="rpanel" data-panel="insert">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnInsTitle" title="แทรกหัวข้อขนาดใหญ่"><span>H1</span><small>หัวข้อใหญ่</small></button>
+            <button class="rbtn-big" id="btnInsBody" title="แทรกกล่องเนื้อหาภาษาไทย"><span>¶</span><small>เนื้อหาไทย</small></button>
+            <button class="rbtn-big" id="btnInsImg" title="แทรกรูปภาพจากเครื่องลงบนสไลด์"><span>🖼</span><small>รูปภาพ</small></button>
+            <input type="file" id="slideImgInput" accept="image/*" hidden />
+            <button class="rbtn-big" id="btnInsCallout" title="แทรกกล่องคำแนะนำไฮไลต์"><span>💡</span><small>กล่องไฮไลต์</small></button>
+            <button class="rbtn-big" id="btnInsStep" title="แทรกแผนผังขั้นตอน ① → ② → ③"><span>①②③</span><small>ขั้นตอน</small></button>
+            <button class="rbtn-big" id="btnAddChart" title="แทรกการ์ดแผนภูมิสรุปข้อมูล"><span>📊</span><small>แผนภูมิ</small></button>
+          </div>
+          <div class="rg-label">องค์ประกอบสไตล์ Canva (ลากย้าย &amp; ดึงมุมย่อ/ขยายได้)</div>
+        </div>
+      </div>
+
+      <!-- DESIGN -->
+      <div class="rpanel" data-panel="design">
+        <div class="rgroup">
+          <div class="rg-row theme-row">
+            <button class="theme-swatch" data-bg="#ffffff" style="background:#fff" title="ธีมพื้นขาวสะอาด">Clean</button>
+            <button class="theme-swatch" data-bg="#fff7ed" style="background:linear-gradient(135deg,#fff7ed,#ffedd5)" title="ธีมส้มพีชอบอุ่น">Peach</button>
+            <button class="theme-swatch" data-bg="#eff6ff" style="background:linear-gradient(135deg,#eff6ff,#dbeafe)" title="ธีมฟ้าทางการ">Sky</button>
+            <button class="theme-swatch" data-bg="#ecfdf5" style="background:linear-gradient(135deg,#ecfdf5,#d1fae5)" title="ธีมเขียวมินต์">Mint</button>
+            <button class="theme-swatch" data-bg="#fef2f2" style="background:linear-gradient(135deg,#fef2f2,#ffe4e6)" title="ธีมชมพูโรส">Rose</button>
+            <button class="theme-swatch" data-bg="#0f172a" style="background:#0f172a;color:#fff" title="ธีมเข้มสำหรับนำเสนอ">Dark</button>
+          </div>
+          <div class="rg-label">ธีมพื้นหลังสไลด์</div>
+        </div>
+      </div>
+
+      <!-- PDF -->
+      <div class="rpanel" data-panel="pdf">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-orange" id="btnOpenPdf" title="เปิดไฟล์ PDF เพื่อตรวจจับโปรแกรมต้นทางและดึงบล็อกข้อความมาแก้ไข"><span>📕</span><small>เปิดตรวจ PDF</small></button>
+            <button class="rbtn-big" id="btnSaveEditedPdf" title="บันทึกข้อความ PDF ที่แก้ไขแล้วออกเป็นไฟล์ PDF ใหม่"><span>💾</span><small>บันทึก PDF</small></button>
+            <button class="rbtn-big" id="btnClosePdfMode" title="สลับกลับไปยังแคนวาสออกแบบสไลด์ 16:9"><span>↩</span><small>กลับสู่สไลด์</small></button>
+          </div>
+          <div class="rg-label">ตรวจต้นทาง (Word / Excel / PowerPoint / Kean / Kid / Kui) &amp; แก้ไข PDF</div>
+        </div>
+      </div>
+
+      <!-- VIEW (Synced Rulers & Guides!) -->
+      <div class="rpanel" data-panel="view">
+        <div class="rgroup">
+          <div class="rg-col show-checks">
+            <label title="แสดง/ซ่อนไม้บรรทัดแนวนอนและแนวตั้งของสไลด์ (ซิงก์กับการซูม)"><input type="checkbox" id="chkRulers" checked /> ไม้บรรทัดสไลด์ (บน &amp; ซ้าย)</label>
+            <label title="แสดงเส้นกึ่งกลางและขอบเขตปลอดภัยบนสไลด์"><input type="checkbox" id="chkGuides" /> เส้นแนวจัดวาง &amp; ขอบเขตปลอดภัย</label>
+          </div>
+          <div class="rg-label">แสดง</div>
+        </div>
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnZoom100" title="ขนาดจริง 100% (⌘0 / Ctrl+0)"><span>100%</span><small>ขนาดจริง</small></button>
+          </div>
+          <div class="rg-label">ย่อ/ขยาย</div>
+        </div>
+      </div>
+
+      <!-- SLIDESHOW -->
+      <div class="rpanel" data-panel="show">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big accent-orange" id="btnStartShow2" title="เริ่มนำเสนอเต็มจอ (F5 / ⌘Enter)"><span>▶</span><small>เริ่มนำเสนอ</small></button>
+            <button class="rbtn-big" id="btnSavePptx" title="บันทึก .pptx (⌘S / Ctrl+S)"><span>💾</span><small>บันทึก .pptx</small></button>
+            <button class="rbtn-big" id="btnExportPdf2" title="ส่งออก PDF (⌘⇧S / Ctrl+Shift+S)"><span>📕</span><small>ส่งออก PDF</small></button>
+          </div>
+          <div class="rg-label">นำเสนอ</div>
+        </div>
+      </div>
+
+      <!-- HELP -->
+      <div class="rpanel" data-panel="help">
+        <div class="rgroup">
+          <div class="rg-row">
+            <button class="rbtn-big" id="btnHelpShortcuts" title="ดูคีย์ลัดทั้งหมดใน IngUn Kui"><span>⌨️</span><small>คีย์ลัด</small></button>
+          </div>
+          <div class="rg-label">ช่วยเหลือ</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <aside class="thumb-pane">
+        <div class="thumb-list" id="thumbList"></div>
+        <button class="thumb-add" id="btnThumbAdd" title="เพิ่มสไลด์ใหม่ (⌘M / Ctrl+M)">＋ เพิ่มสไลด์</button>
+      </aside>
+
+      <main class="stage-pane">
+        <!-- Top Horizontal Slide Ruler -->
+        <div class="top-ruler-row" id="kuiHRulerRow">
+          <div class="ruler-corner">cm</div>
+          <div class="ruler-h" id="kuiHRuler"></div>
+        </div>
+
+        <div class="stage-body-row">
+          <!-- Left Vertical Slide Ruler -->
+          <div class="ruler-v-wrap" id="kuiVRulerWrap">
+            <div class="ruler-v" id="kuiVRuler"></div>
+          </div>
+
+          <div class="stage-center">
+            <div class="slide-wrap" id="slideWrap">
+              <div class="slide-canvas" id="slideCanvas"></div>
+            </div>
+
+            <div class="pdf-panel" id="pdfPanel" hidden>
+              <div class="pdf-meta-card" id="pdfMetaCard"></div>
+              <div class="pdf-blocks" id="pdfBlocks"></div>
+            </div>
+
+            <div class="notes-bar" id="notesBar">
+              <span>📝 บันทึกผู้บรรยาย:</span>
+              <input id="speakerNotes" placeholder="พิมพ์โน้ตสำหรับช่วยบรรยายในสไลด์นี้..." />
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Status Bar -->
+    <footer class="statusbar">
+      <div class="sb-left">
+        <span id="sbSlide">สไลด์ 1 จาก 1</span>
+        <span class="sb-sep">|</span>
+        <span>16:9 (33.8 × 19.0 ซม.)</span>
+        <span class="sb-sep">|</span>
+        <span id="sbMode">โหมดออกแบบสไลด์</span>
+      </div>
+      <div class="sb-right">
+        <button class="sb-btn" id="btnZoomOut" title="ย่อสไลด์ (⌘- / Ctrl+-)">−</button>
+        <input type="range" id="zoomRange" min="50" max="150" value="100" title="แถบเลื่อนย่อ/ขยายสไลด์" />
+        <button class="sb-btn" id="btnZoomIn" title="ขยายสไลด์ (⌘+ / Ctrl++)">+</button>
+        <span id="sbZoom">100%</span>
+      </div>
+    </footer>
+  </div>
+
+  <input type="file" id="fileInput" accept=".pptx,.ppt,.pptm,.potx,.potm,.ppsx,.ppsm,.pdf" hidden />
+
+  <!-- Fullscreen Slideshow -->
+  <div class="slideshow" id="slideshow" hidden>
+    <div class="show-stage" id="showStage"></div>
+    <div class="show-controls">
+      <button id="showPrev">◀ ก่อนหน้า</button>
+      <span id="showIdx">1 / 1</span>
+      <button id="showNext">ถัดไป ▶</button>
+      <button id="showExit">✕ ออก (Esc)</button>
+    </div>
+  </div>
+
+  <!-- Shortcuts Modal -->
+  <div class="modal" id="guideModal" hidden>
+    <div class="modal-box wide">
+      <div class="modal-head"><h3 id="guideTitle">คีย์ลัด</h3><button class="pane-close" id="btnCloseGuide">✕</button></div>
+      <div class="modal-body" id="guideBody"></div>
+    </div>
+  </div>
+
+  <div class="office-tooltip" id="officeTooltip" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

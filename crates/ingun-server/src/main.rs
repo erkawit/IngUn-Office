@@ -1,0 +1,68 @@
+mod cloud;
+mod db;
+mod routes;
+
+use axum::routing::{get, post};
+use axum::Router;
+use db::{hash_secret, init_cloud_tables, init_db, AppState};
+use std::env;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::ServeDir;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let db_path = env::var("INGUN_DB_PATH").unwrap_or_else(|_| "ingun_office.db".to_string());
+    let port: u16 = env::var("INGUN_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8787);
+    let admin_user = env::var("INGUN_ADMIN_USER").unwrap_or_else(|_| "admin".to_string());
+    let admin_pass = env::var("INGUN_ADMIN_PASS").unwrap_or_else(|_| "ingun2026".to_string());
+
+    let conn = init_db(&db_path)?;
+    init_cloud_tables(&conn)?;
+    let state = AppState {
+        db: Arc::new(Mutex::new(conn)),
+        admin_user,
+        admin_pass_hash: hash_secret(&admin_pass),
+    };
+
+    let static_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static");
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    let app = Router::new()
+        .route("/api/health", get(routes::health))
+        .route("/api/products", get(routes::get_products))
+        .route("/api/updates", get(routes::list_updates))
+        .route("/api/updates/latest", get(routes::latest_update))
+        .route("/api/webboard", get(routes::list_board_posts).post(routes::create_board_post))
+        .route("/api/webboard/{id}", get(routes::get_board_post))
+        .route("/api/webboard/{id}/replies", post(routes::create_board_reply))
+        .route("/api/feedback", post(routes::submit_feedback))
+        .route("/api/admin/login", post(routes::admin_login))
+        .route("/api/admin/logout", post(routes::admin_logout))
+        .route("/api/admin/overview", get(routes::admin_overview))
+        .route("/api/admin/feedback/{id}", post(routes::admin_update_feedback))
+        .route("/api/admin/webboard/{id}/official-reply", post(routes::admin_official_reply))
+        .route("/api/admin/releases", post(routes::admin_create_release))
+        .route("/api/admin/settings", post(routes::admin_update_settings))
+        .route("/api/auth/register", post(cloud::register))
+        .route("/api/auth/login", post(cloud::login))
+        .route("/api/cloud/files", get(cloud::list_files).post(cloud::save_file))
+        .route("/api/cloud/files/{id}", get(cloud::get_file))
+        .fallback_service(ServeDir::new(static_dir).append_index_html_on_directories(true))
+        .layer(cors)
+        .with_state(state);
+
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    println!("IngUn Office Product Portal & API running at http://localhost:{}", port);
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
+}

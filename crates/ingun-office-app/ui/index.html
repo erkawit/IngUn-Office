@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IngUn Office — ตัวติดตั้ง อัปเดต &amp; แจ้งปัญหา</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="updater-shell">
+    <!-- Top Header -->
+    <header class="hdr">
+      <div class="brand">
+        <img src="assets/ingun-office.png" alt="IngUn Office" class="brand-logo" />
+        <div>
+          <h1>IngUn Office</h1>
+          <p>ตัวจัดการติดตั้ง • ตรวจสอบอัปเดต • แจ้งปัญหา &amp; แนะนำผลิตภัณฑ์</p>
+        </div>
+      </div>
+      <div class="hdr-right">
+        <span class="ver-pill" id="verPill">v0.1.0 • ทดลองใช้ฟรี</span>
+        <button class="btn primary" id="btnCheckUpdate">🔄 ตรวจสอบอัปเดต</button>
+      </div>
+    </header>
+
+    <!-- Nav Tabs (ONLY Updater & Reporter — NO embedded editors!) -->
+    <nav class="tabs">
+      <button class="tab active" data-tab="apps">📦 แอปและตัวติดตั้ง</button>
+      <button class="tab" data-tab="updates">🔔 รายละเอียดอัปเดต</button>
+      <button class="tab" data-tab="report">💬 แจ้งปัญหา / แนะนำ</button>
+    </nav>
+
+    <main class="content">
+      <!-- Tab 1: Apps & Installer -->
+      <section class="pane active" id="pane-apps">
+        <div class="info-strip">
+          <div>
+            <strong>แยกติดตั้งเป็นแอปอิสระ 3 โปรแกรม</strong>
+            <span>IngUn Office ทำหน้าที่เฉพาะติดตั้ง อัปเดต เปิดใช้งาน และส่งแจ้งปัญหาเท่านั้น — ไม่ได้รวมหน้าแก้ไขเอกสารไว้ในตัวนี้</span>
+          </div>
+          <div class="strip-actions">
+            <button class="btn ghost" id="btnSelectAll">เลือกทั้งหมด</button>
+            <button class="btn success" id="btnApplyInstall">💾 บันทึกการเลือก</button>
+          </div>
+        </div>
+
+        <div class="app-grid">
+          <!-- IngUn Kean -->
+          <article class="app-card kean">
+            <div class="card-top">
+              <img src="assets/ingun-kean.png" alt="IngUn Kean" />
+              <div class="card-title">
+                <h2>IngUn Kean (เขียน)</h2>
+                <small>โปรแกรมเอกสารสไตล์ Microsoft Word</small>
+              </div>
+              <label class="chk"><input type="checkbox" id="chkKean" checked /><span>ติดตั้ง/อัปเดต</span></label>
+            </div>
+            <p class="card-desc">รองรับ .docx, .doc, .docm, .dotx, .dotm พร้อมรูปภาพ ตาราง เส้นประ ตัดคำไทย ORST และจัดกระจายไทย</p>
+            <div class="card-meta">
+              <span class="status-badge" id="statusKean">กำลังตรวจ...</span>
+              <span class="price-tag">459 บาท</span>
+            </div>
+            <div class="card-actions">
+              <button class="btn launch" data-launch="kean">🚀 เปิด IngUn Kean</button>
+            </div>
+          </article>
+
+          <!-- IngUn Kid -->
+          <article class="app-card kid">
+            <div class="card-top">
+              <img src="assets/ingun-kid.png" alt="IngUn Kid" />
+              <div class="card-title">
+                <h2>IngUn Kid (คิด)</h2>
+                <small>โปรแกรมตารางคำนวณสไตล์ Microsoft Excel</small>
+              </div>
+              <label class="chk"><input type="checkbox" id="chkKid" checked /><span>ติดตั้ง/อัปเดต</span></label>
+            </div>
+            <p class="card-desc">รองรับ .xlsx, .xls, .xlsb, .xlsm, .sql, .mdb, .csv พร้อมผสานเซลล์ รูปแบบ #,##0.00 และสูตรไทย 50+ (รวม BAHTTEXT)</p>
+            <div class="card-meta">
+              <span class="status-badge" id="statusKid">กำลังตรวจ...</span>
+              <span class="price-tag">459 บาท</span>
+            </div>
+            <div class="card-actions">
+              <button class="btn launch" data-launch="kid">🚀 เปิด IngUn Kid</button>
+            </div>
+          </article>
+
+          <!-- IngUn Kui -->
+          <article class="app-card kui">
+            <div class="card-top">
+              <img src="assets/ingun-kui.png" alt="IngUn Kui" />
+              <div class="card-title">
+                <h2>IngUn Kui (คุย)</h2>
+                <small>โปรแกรมสไลด์ PowerPoint + Canva &amp; PDF</small>
+              </div>
+              <label class="chk"><input type="checkbox" id="chkKui" checked /><span>ติดตั้ง/อัปเดต</span></label>
+            </div>
+            <p class="card-desc">รองรับ .pptx, .ppt, .ppsx และแก้ไขไฟล์ PDF ละเอียด ตรวจต้นทาง Word/Excel/PowerPoint/Kean/Kid/Kui</p>
+            <div class="card-meta">
+              <span class="status-badge" id="statusKui">กำลังตรวจ...</span>
+              <span class="price-tag">459 บาท</span>
+            </div>
+            <div class="card-actions">
+              <button class="btn launch" data-launch="kui">🚀 เปิด IngUn Kui</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="bundle-note">
+          <span>🎁 ซื้อครบทั้ง 3 โปรแกรมราคาพิเศษ <b>1,090 บาท</b> (ประหยัด 287 บาท) • ซื้อขาด อัปเดตตลอดชีพ</span>
+          <span class="trial">ช่วงแรกเปิดทดลองใช้งานฟรีทุกฟีเจอร์</span>
+        </div>
+      </section>
+
+      <!-- Tab 2: Updates -->
+      <section class="pane" id="pane-updates">
+        <div class="server-row">
+          <label>เซิร์ฟเวอร์อัปเดต / Webboard:</label>
+          <input id="serverUrl" value="https://ingun-office.vercel.app" />
+          <button class="btn primary" id="btnCheckNow">เช็กเวอร์ชันล่าสุด</button>
+        </div>
+        <div class="update-box" id="updateBox">
+          <h3>เวอร์ชันปัจจุบัน: v0.1.0</h3>
+          <p>กด “เช็กเวอร์ชันล่าสุด” เพื่อตรวจสอบบันทึกการอัปเดตระบบจากเซิร์ฟเวอร์</p>
+          <ul>
+            <li>แยกแอปทำงานเป็นอิสระ 4 ตัว: IngUn Kean.app, IngUn Kid.app, IngUn Kui.app และ IngUn Office.app</li>
+            <li>ปรับปรุงตัวอ่าน .docx ให้แสดงรูปภาพฝัง ตารางมีเส้นขอบ เส้นประ และหน้ากระดาษ A4 สมจริง</li>
+            <li>ปรับปรุงตัวอ่าน .xlsx ให้รองรับผสานเซลล์ (colspan/rowspan) รูปแบบ #,##0.00 และความกว้าง/สูงอัตโนมัติ</li>
+            <li>ออกแบบหน้าตา Ribbon และเมนูสไตล์ Microsoft Word / Excel / PowerPoint</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Tab 3: Feedback / Bug Reporter -->
+      <section class="pane" id="pane-report">
+        <form class="report-form" id="reportForm">
+          <div class="form-grid">
+            <label>
+              โปรแกรมที่เกี่ยวข้อง
+              <select id="repApp">
+                <option value="kean">IngUn Kean (เขียน)</option>
+                <option value="kid">IngUn Kid (คิด)</option>
+                <option value="kui">IngUn Kui (คุย)</option>
+                <option value="office">IngUn Office (ตัวติดตั้ง/อัปเดต)</option>
+              </select>
+            </label>
+            <label>
+              ประเภทเรื่อง
+              <select id="repCat">
+                <option value="bug">แจ้งปัญหา / บั๊ก</option>
+                <option value="feature">เสนอปรับปรุง / ฟีเจอร์ใหม่</option>
+                <option value="question">สอบถามการใช้งาน</option>
+              </select>
+            </label>
+            <label>
+              ชื่อผู้แจ้ง
+              <input id="repName" placeholder="เช่น คุณสมชาย" required />
+            </label>
+            <label>
+              อีเมลติดต่อกลับ (ถ้ามี)
+              <input id="repEmail" type="email" placeholder="you@example.com" />
+            </label>
+          </div>
+          <label>
+            หัวข้อ
+            <input id="repTitle" placeholder="สรุปปัญหาหรือข้อเสนอแนะสั้นๆ" required />
+          </label>
+          <label>
+            รายละเอียดเพิ่มเติม
+            <textarea id="repMsg" rows="4" placeholder="อธิบายขั้นตอนที่พบปัญหา หรือรายละเอียดไฟล์ .docx/.xlsx/.pdf..." required></textarea>
+          </label>
+          <label class="pub-check">
+            <input type="checkbox" id="repPublic" checked />
+            <span>เผยแพร่หัวข้อนี้ไปยัง Webboard เพื่อพูดคุยและติดตามคำตอบได้</span>
+          </label>
+          <div class="form-foot">
+            <span id="repStatus"></span>
+            <button type="submit" class="btn primary">📨 ส่งรายงานปัญหา / ข้อเสนอแนะ</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer class="ftr">
+      <span>IngUn Office Updater • พัฒนาด้วย Rust + Tauri v2 โดย IngUn Soft Tech</span>
+      <span id="osInfo">macOS</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="js/app.js"></script>
+</body>
+</html>
