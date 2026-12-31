@@ -5,19 +5,11 @@ use crate::models::{
 use anyhow::{Context, Result};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
-use quick_xml::{Reader, Writer};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::Reader;
 use std::collections::HashMap;
-use std::io::{Cursor, Read, Write};
-use zip::write::SimpleFileOptions;
-use zip::{ZipArchive, ZipWriter};
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
+use std::io::{Cursor, Read};
+use zip::ZipArchive;
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -26,175 +18,9 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Writes a valid OOXML `.docx` package in pure Rust, including `thaiDistribute`,
-/// explicit `<w:tblBorders>` when `table.has_borders` is true, and A4 `<w:sectPr>` margins.
+/// Writes a `.docx` package. See `docx_write` for how the original file is kept.
 pub fn write_docx(doc: &KeanDocument) -> Result<Vec<u8>> {
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-
-    zip.start_file("[Content_Types].xml", opts)?;
-    zip.write_all(
-        br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
-</Types>"#,
-    )?;
-
-    zip.start_file("_rels/.rels", opts)?;
-    zip.write_all(
-        br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
-</Relationships>"#,
-    )?;
-
-    zip.start_file("docProps/core.xml", opts)?;
-    let core_xml = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
-  <dc:title>{}</dc:title>
-  <dc:creator>{}</dc:creator>
-  <dc:description>Created by IngUn Kean (เขียน) - IngUn Office Suite</dc:description>
-</cp:coreProperties>"#,
-        xml_escape(&doc.title),
-        xml_escape(&doc.author)
-    );
-    zip.write_all(core_xml.as_bytes())?;
-
-    let mut xml_out = Vec::new();
-    let mut writer = Writer::new(Cursor::new(&mut xml_out));
-    writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), Some("yes"))))?;
-    let mut doc_el = BytesStart::new("w:document");
-    doc_el.push_attribute((
-        "xmlns:w",
-        "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-    ));
-    writer.write_event(Event::Start(doc_el))?;
-    writer.write_event(Event::Start(BytesStart::new("w:body")))?;
-
-    for p in &doc.paragraphs {
-        writer.write_event(Event::Start(BytesStart::new("w:p")))?;
-        writer.write_event(Event::Start(BytesStart::new("w:pPr")))?;
-        let mut jc = BytesStart::new("w:jc");
-        let jc_val = match p.style.align {
-            TextAlign::Left => "left",
-            TextAlign::Center => "center",
-            TextAlign::Right => "right",
-            TextAlign::Justify => "both",
-            TextAlign::ThaiDistribute => "thaiDistribute",
-        };
-        jc.push_attribute(("w:val", jc_val));
-        writer.write_event(Event::Empty(jc))?;
-        writer.write_event(Event::End(BytesEnd::new("w:pPr")))?;
-
-        writer.write_event(Event::Start(BytesStart::new("w:r")))?;
-        writer.write_event(Event::Start(BytesStart::new("w:rPr")))?;
-        let mut rfonts = BytesStart::new("w:rFonts");
-        rfonts.push_attribute(("w:ascii", p.style.font_family.as_str()));
-        rfonts.push_attribute(("w:hAnsi", p.style.font_family.as_str()));
-        rfonts.push_attribute(("w:cs", p.style.font_family.as_str()));
-        writer.write_event(Event::Empty(rfonts))?;
-        let half_pt = (p.style.font_size * 2.0).round() as u32;
-        let hp_str = half_pt.to_string();
-        let mut sz = BytesStart::new("w:sz");
-        sz.push_attribute(("w:val", hp_str.as_str()));
-        writer.write_event(Event::Empty(sz))?;
-        let mut sz_cs = BytesStart::new("w:szCs");
-        sz_cs.push_attribute(("w:val", hp_str.as_str()));
-        writer.write_event(Event::Empty(sz_cs))?;
-        if p.style.bold {
-            writer.write_event(Event::Empty(BytesStart::new("w:b")))?;
-            writer.write_event(Event::Empty(BytesStart::new("w:bCs")))?;
-        }
-        if p.style.italic {
-            writer.write_event(Event::Empty(BytesStart::new("w:i")))?;
-            writer.write_event(Event::Empty(BytesStart::new("w:iCs")))?;
-        }
-        if p.style.underline {
-            let mut u = BytesStart::new("w:u");
-            u.push_attribute(("w:val", "single"));
-            writer.write_event(Event::Empty(u))?;
-        }
-        let color_hex = p.style.color.trim_start_matches('#');
-        let mut color = BytesStart::new("w:color");
-        color.push_attribute(("w:val", color_hex));
-        writer.write_event(Event::Empty(color))?;
-        writer.write_event(Event::End(BytesEnd::new("w:rPr")))?;
-
-        let mut wt = BytesStart::new("w:t");
-        wt.push_attribute(("xml:space", "preserve"));
-        writer.write_event(Event::Start(wt))?;
-        writer.write_event(Event::Text(BytesText::new(&p.text)))?;
-        writer.write_event(Event::End(BytesEnd::new("w:t")))?;
-        writer.write_event(Event::End(BytesEnd::new("w:r")))?;
-        writer.write_event(Event::End(BytesEnd::new("w:p")))?;
-    }
-
-    for table in &doc.tables {
-        writer.write_event(Event::Start(BytesStart::new("w:tbl")))?;
-        if table.has_borders {
-            writer.write_event(Event::Start(BytesStart::new("w:tblPr")))?;
-            writer.write_event(Event::Start(BytesStart::new("w:tblBorders")))?;
-            for side in ["w:top", "w:left", "w:bottom", "w:right", "w:insideH", "w:insideV"] {
-                let mut b = BytesStart::new(side);
-                b.push_attribute(("w:val", "single"));
-                b.push_attribute(("w:sz", "4"));
-                b.push_attribute(("w:color", "475569"));
-                writer.write_event(Event::Empty(b))?;
-            }
-            writer.write_event(Event::End(BytesEnd::new("w:tblBorders")))?;
-            writer.write_event(Event::End(BytesEnd::new("w:tblPr")))?;
-        }
-        for row in &table.rows {
-            writer.write_event(Event::Start(BytesStart::new("w:tr")))?;
-            for cell in row {
-                writer.write_event(Event::Start(BytesStart::new("w:tc")))?;
-                writer.write_event(Event::Start(BytesStart::new("w:p")))?;
-                writer.write_event(Event::Start(BytesStart::new("w:r")))?;
-                let mut wt = BytesStart::new("w:t");
-                wt.push_attribute(("xml:space", "preserve"));
-                writer.write_event(Event::Start(wt))?;
-                writer.write_event(Event::Text(BytesText::new(cell)))?;
-                writer.write_event(Event::End(BytesEnd::new("w:t")))?;
-                writer.write_event(Event::End(BytesEnd::new("w:r")))?;
-                writer.write_event(Event::End(BytesEnd::new("w:p")))?;
-                writer.write_event(Event::End(BytesEnd::new("w:tc")))?;
-            }
-            writer.write_event(Event::End(BytesEnd::new("w:tr")))?;
-        }
-        writer.write_event(Event::End(BytesEnd::new("w:tbl")))?;
-    }
-
-    let left_tw = ((doc.margins.left_cm * 566.9291).round() as u32).to_string();
-    let right_tw = ((doc.margins.right_cm * 566.9291).round() as u32).to_string();
-    let top_tw = ((doc.margins.top_cm * 566.9291).round() as u32).to_string();
-    let bottom_tw = ((doc.margins.bottom_cm * 566.9291).round() as u32).to_string();
-    writer.write_event(Event::Start(BytesStart::new("w:sectPr")))?;
-    let mut pg_sz = BytesStart::new("w:pgSz");
-    pg_sz.push_attribute(("w:w", "11906"));
-    pg_sz.push_attribute(("w:h", "16838"));
-    writer.write_event(Event::Empty(pg_sz))?;
-    let mut pg_mar = BytesStart::new("w:pgMar");
-    pg_mar.push_attribute(("w:top", top_tw.as_str()));
-    pg_mar.push_attribute(("w:right", right_tw.as_str()));
-    pg_mar.push_attribute(("w:bottom", bottom_tw.as_str()));
-    pg_mar.push_attribute(("w:left", left_tw.as_str()));
-    pg_mar.push_attribute(("w:header", "709"));
-    pg_mar.push_attribute(("w:footer", "709"));
-    pg_mar.push_attribute(("w:gutter", "0"));
-    writer.write_event(Event::Empty(pg_mar))?;
-    writer.write_event(Event::End(BytesEnd::new("w:sectPr")))?;
-
-    writer.write_event(Event::End(BytesEnd::new("w:body")))?;
-    writer.write_event(Event::End(BytesEnd::new("w:document")))?;
-
-    zip.start_file("word/document.xml", opts)?;
-    zip.write_all(&xml_out)?;
-    Ok(zip.finish()?.into_inner())
+    crate::docx_write::write_docx(doc)
 }
 
 #[derive(Default, Clone)]
@@ -383,7 +209,8 @@ fn apply_style_atom(
                 cur_style.align = Some(match val.as_str() {
                     "center" => TextAlign::Center,
                     "right" | "end" => TextAlign::Right,
-                    "both" | "distribute" => TextAlign::Justify,
+                    "both" | "justify" => TextAlign::Justify,
+                    "distribute" => TextAlign::Distribute,
                     "thaiDistribute" => TextAlign::ThaiDistribute,
                     _ => TextAlign::Left,
                 });
@@ -494,6 +321,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<KeanDocument> {
         image_count,
         garuda_detected,
         source_format: "docx".to_string(),
+        source_docx_b64: None,
     })
 }
 
@@ -634,6 +462,9 @@ fn parse_body_blocks(
     let mut anchor = AnchorState::default();
     let mut p_counter = 0usize;
     let mut t_counter = 0usize;
+    // Position among top-level <w:p>/<w:tbl> of <w:body>; must follow the same rules as
+    // `docx_write::top_level_body_elements` so saved edits land on the right element.
+    let mut top_counter = 0usize;
 
     loop {
         match reader.read_event() {
@@ -772,6 +603,24 @@ fn parse_body_blocks(
                 if fallback_depth > 0 || tag == "Fallback" {
                     continue;
                 }
+                if tag == "p" && txbx_depth == 0 {
+                    // `<w:p/>`: an empty paragraph (a blank line). Count it like `<w:p></w:p>`.
+                    p_counter += 1;
+                    let mut para = new_empty_paragraph(p_counter);
+                    para.style.font_size = doc_styles.resolve_font_size(None);
+                    if let Some(ff) = doc_styles.resolve_font_family(None) {
+                        para.style.font_family = ff;
+                    }
+                    if tbl_depth == 1 {
+                        cur_cell_paras.push(para);
+                    } else if tbl_depth == 0 && p_stack.is_empty() {
+                        para.source_index = Some(top_counter);
+                        top_counter += 1;
+                        flat_paragraphs.push(para.clone());
+                        blocks.push(KeanBlock::Paragraph(para));
+                    }
+                    continue;
+                }
                 match tag.as_str() {
                     "pgMar" => {
                         const TWIPS_PER_CM: f32 = 566.9291;
@@ -906,7 +755,7 @@ fn parse_body_blocks(
                             if br_type == "page" {
                                 pf.para.page_break_before = true;
                                 if tbl_depth == 0 && txbx_depth == 0 {
-                                    blocks.push(KeanBlock::PageBreak);
+                                    blocks.push(KeanBlock::SoftPageBreak);
                                 }
                             } else {
                                 pf.para.runs.push(KeanRun {
@@ -918,7 +767,7 @@ fn parse_body_blocks(
                     }
                     "lastRenderedPageBreak" if tbl_depth == 0 && txbx_depth == 0 => {
                         if !blocks.is_empty() {
-                            blocks.push(KeanBlock::PageBreak);
+                            blocks.push(KeanBlock::SoftPageBreak);
                         }
                     }
                     "prstGeom" if anchor.active => {
@@ -1094,9 +943,13 @@ fn parse_body_blocks(
                             } else if tbl_depth == 1 {
                                 cur_cell_paras.push(pf.para);
                             } else if tbl_depth == 0 {
+                                if p_stack.is_empty() {
+                                    pf.para.source_index = Some(top_counter);
+                                    top_counter += 1;
+                                }
                                 flat_paragraphs.push(pf.para.clone());
                                 if pf.para.page_break_before {
-                                    blocks.push(KeanBlock::PageBreak);
+                                    blocks.push(KeanBlock::SoftPageBreak);
                                 }
                                 blocks.push(KeanBlock::Paragraph(pf.para));
                             }
@@ -1107,6 +960,9 @@ fn parse_body_blocks(
                     }
                     "tc" if tbl_depth == 1 && txbx_depth == 0 => {
                         cur_row_cells.push(KeanTableCell {
+                            source_row: None,
+                            source_col: None,
+                            source_unchanged: false,
                             paragraphs: cur_cell_paras.clone(),
                             colspan: cur_cell_span,
                             rowspan: if cur_cell_vmerge_start { 1 } else { 1 },
@@ -1196,7 +1052,11 @@ fn parse_body_blocks(
                                         .collect()
                                 })
                                 .collect();
+                            let source_index = Some(top_counter);
+                            top_counter += 1;
                             let tbl = KeanTable {
+                                source_index,
+                                source_unchanged: false,
                                 id: format!("tbl{}", t_counter),
                                 rows: plain_rows,
                                 rich_rows: cur_table_rows.clone(),
@@ -1291,7 +1151,7 @@ fn parse_border_css(e: &BytesStart<'_>) -> Option<String> {
 /// split cleanly across A4 sheets (841.9 pt total height minus top & bottom margins).
 fn estimate_block_height_pt(blk: &KeanBlock, content_width_pt: f32) -> f32 {
     match blk {
-        KeanBlock::PageBreak => 9999.0,
+        KeanBlock::PageBreak | KeanBlock::SoftPageBreak => 9999.0,
         KeanBlock::Paragraph(p) => {
             let mut max_inline_img_pt = 0.0f32;
             for r in &p.runs {
@@ -1372,7 +1232,7 @@ fn render_blocks_to_html(blocks: &[KeanBlock], margins: &KeanPageMargins) -> (St
 
     for blk in blocks {
         match blk {
-            KeanBlock::PageBreak => {
+            KeanBlock::PageBreak | KeanBlock::SoftPageBreak => {
                 if !pages.last().map(|s| s.is_empty()).unwrap_or(true) {
                     pages.push(String::new());
                     cur_y_pt = 0.0;
@@ -1436,7 +1296,9 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
         TextAlign::Center => "center",
         TextAlign::Right => "right",
         TextAlign::Justify => "justify",
-        TextAlign::ThaiDistribute => "justify;text-justify:inter-character",
+        // The editor script (thai-layout.js) spreads the spare space over every character of
+        // each line, as Word does; `justify` is only the fallback before it runs.
+        TextAlign::ThaiDistribute | TextAlign::Distribute => "justify",
     };
     let mut inner = String::new();
     let mut has_floating = !p.floating_boxes.is_empty();
@@ -1621,7 +1483,36 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
         p.style.font_size.clamp(6.0, 72.0),
         font_esc,
     );
-    format!(r#"<p style="{}">{}</p>"#, style, inner)
+    format!(r#"<p style="{}"{}>{}</p>"#, style, paragraph_data_attrs(p), inner)
+}
+
+/// Word alignment value for the `data-jc` attribute and the writer.
+pub(crate) fn jc_value(align: TextAlign) -> &'static str {
+    match align {
+        TextAlign::Left => "left",
+        TextAlign::Center => "center",
+        TextAlign::Right => "right",
+        TextAlign::Justify => "both",
+        TextAlign::ThaiDistribute => "thaiDistribute",
+        TextAlign::Distribute => "distribute",
+    }
+}
+
+/// Attributes the editor needs to keep Word's alignment exactly and to tell the writer
+/// which original paragraph a `<p>` came from. They go after `style` on purpose: textbox
+/// rendering rewrites the leading `<p style="` into a `<span>`.
+fn paragraph_data_attrs(p: &KeanParagraph) -> String {
+    let mut out = format!(r#" data-jc="{}""#, jc_value(p.style.align));
+    if matches!(p.style.align, TextAlign::ThaiDistribute | TextAlign::Distribute) {
+        out.push_str(r#" class="thai-dist""#);
+    }
+    if let Some(i) = p.source_index {
+        out.push_str(&format!(r#" data-src="{}""#, i));
+    }
+    if p.page_break_before {
+        out.push_str(r#" data-pbb="1""#);
+    }
+    out
 }
 
 fn next_tab_stop_pt(
@@ -1656,7 +1547,11 @@ fn render_table_html(tbl: &KeanTable, content_w_pt: f32) -> String {
     } else {
         "doc-table doc-table-noborder"
     };
-    let mut out = format!(r#"<table class="{}" style="{}">"#, borderless_cls, tbl_style);
+    let src_attr = tbl
+        .source_index
+        .map(|i| format!(r#" data-src="{}""#, i))
+        .unwrap_or_default();
+    let mut out = format!(r#"<table class="{}" style="{}"{}>"#, borderless_cls, tbl_style, src_attr);
     if !tbl.col_widths_pct.is_empty() {
         out.push_str("<colgroup>");
         for w in &tbl.col_widths_pct {
@@ -1665,7 +1560,7 @@ fn render_table_html(tbl: &KeanTable, content_w_pt: f32) -> String {
         out.push_str("</colgroup>");
     }
     let ncols_est = tbl.col_widths_pct.len().max(1);
-    for row in &tbl.rich_rows {
+    for (ri, row) in tbl.rich_rows.iter().enumerate() {
         out.push_str("<tr>");
         for (ci, cell) in row.iter().enumerate() {
             if cell.vmerge_continue {
@@ -1708,7 +1603,10 @@ fn render_table_html(tbl: &KeanTable, content_w_pt: f32) -> String {
             } else {
                 (content_w_pt / ncols_est as f32 * cell.colspan as f32).max(40.0)
             };
-            out.push_str(&format!(r#"<td colspan="{}"{} style="{}">"#, cell.colspan, rs, st));
+            out.push_str(&format!(
+                r#"<td colspan="{}"{} style="{}" data-cell="{},{}">"#,
+                cell.colspan, rs, st, ri, ci
+            ));
             for p in &cell.paragraphs {
                 out.push_str(&render_paragraph_html(p, cell_w_pt));
             }
@@ -1735,6 +1633,8 @@ fn new_empty_paragraph(idx: usize) -> KeanParagraph {
         floating_boxes: Vec::new(),
         runs: Vec::new(),
         page_break_before: false,
+        source_index: None,
+        source_unchanged: false,
     }
 }
 
@@ -1759,7 +1659,15 @@ fn new_empty_run() -> KeanRun {
         image_offset_y_px: None,
         image_behind_doc: false,
         image_rel_h: None,
+        strike: false,
+        highlight: None,
+        vert_align: None,
     }
+}
+
+#[cfg(test)]
+pub(crate) fn empty_run_for_tests() -> KeanRun {
+    new_empty_run()
 }
 
 fn flush_run_text(run: &mut KeanRun, p: &mut KeanParagraph) {
@@ -1869,8 +1777,42 @@ fn apply_rpr_tag(tag: &str, e: &BytesStart<'_>, r: &mut KeanRun) {
                 r.letter_spacing_pt = Some((val / 20.0).clamp(-2.0, 4.0));
             }
         }
+        "strike" | "dstrike" => {
+            let val = get_attr(e, "val").unwrap_or_default();
+            r.strike = val != "0" && val != "false";
+        }
+        "highlight" => {
+            r.highlight = get_attr(e, "val").and_then(|v| highlight_to_css(&v));
+        }
+        "vertAlign" => {
+            r.vert_align = get_attr(e, "val").filter(|v| v == "superscript" || v == "subscript");
+        }
         _ => {}
     }
+}
+
+/// Word's named highlight colours (ST_HighlightColor) as CSS hex.
+pub(crate) fn highlight_to_css(name: &str) -> Option<String> {
+    let hex = match name {
+        "yellow" => "#ffff00",
+        "green" => "#00ff00",
+        "cyan" => "#00ffff",
+        "magenta" => "#ff00ff",
+        "blue" => "#0000ff",
+        "red" => "#ff0000",
+        "darkBlue" => "#000080",
+        "darkCyan" => "#008080",
+        "darkGreen" => "#008000",
+        "darkMagenta" => "#800080",
+        "darkRed" => "#800000",
+        "darkYellow" => "#808000",
+        "darkGray" => "#808080",
+        "lightGray" => "#c0c0c0",
+        "black" => "#000000",
+        "white" => "#ffffff",
+        _ => return None,
+    };
+    Some(hex.to_string())
 }
 
 fn apply_u(e: &BytesStart<'_>, r: &mut KeanRun) {
@@ -1892,7 +1834,8 @@ fn apply_jc(e: &BytesStart<'_>, style: &mut ParagraphStyle) {
         style.align = match val.as_str() {
             "center" => TextAlign::Center,
             "right" | "end" => TextAlign::Right,
-            "both" | "distribute" => TextAlign::Justify,
+            "both" | "justify" => TextAlign::Justify,
+            "distribute" | "lowKashida" | "mediumKashida" | "highKashida" => TextAlign::Distribute,
             "thaiDistribute" => TextAlign::ThaiDistribute,
             _ => TextAlign::Left,
         };

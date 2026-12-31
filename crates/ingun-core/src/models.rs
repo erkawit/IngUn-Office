@@ -9,8 +9,11 @@ pub enum TextAlign {
     Center,
     Right,
     Justify,
-    /// จัดคำกระจายแบบไทย (ORST-aligned Thai distributed justification)
+    /// จัดคำกระจายแบบไทย (Word `w:jc="thaiDistribute"`): every line but the last is
+    /// filled by spreading space over all characters.
     ThaiDistribute,
+    /// กระจาย (Word `w:jc="distribute"`): like ThaiDistribute but the last line is filled too.
+    Distribute,
 }
 
 impl Default for TextAlign {
@@ -92,6 +95,14 @@ pub struct KeanRun {
     pub image_behind_doc: bool,
     #[serde(default)]
     pub image_rel_h: Option<String>,
+    #[serde(default)]
+    pub strike: bool,
+    /// Highlight colour as CSS hex (`#ffff00`).
+    #[serde(default)]
+    pub highlight: Option<String>,
+    /// `superscript` or `subscript`.
+    #[serde(default)]
+    pub vert_align: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,6 +149,14 @@ pub struct KeanParagraph {
     pub runs: Vec<KeanRun>,
     #[serde(default)]
     pub page_break_before: bool,
+    /// Position of this paragraph among the top-level paragraphs and tables of the
+    /// original `word/document.xml` (set when the document was opened from a .docx).
+    #[serde(default)]
+    pub source_index: Option<usize>,
+    /// True when the editor reports the paragraph untouched since it was opened, so the
+    /// writer can copy Word's original XML for it byte for byte.
+    #[serde(default)]
+    pub source_unchanged: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,6 +182,15 @@ pub struct KeanTableCell {
     pub border_left: Option<String>,
     #[serde(default)]
     pub width_pct: Option<f32>,
+    /// Row and cell position of this cell in the original table (`<w:tr>` index, `<w:tc>`
+    /// index inside the row), set by the editor for cells that came from the opened file.
+    #[serde(default)]
+    pub source_row: Option<usize>,
+    #[serde(default)]
+    pub source_col: Option<usize>,
+    /// True when the editor reports this cell untouched since the document was opened.
+    #[serde(default)]
+    pub source_unchanged: bool,
 }
 
 fn default_span() -> usize {
@@ -183,6 +211,11 @@ pub struct KeanTable {
     pub indent_pt: f32,
     #[serde(default = "default_true")]
     pub has_borders: bool,
+    /// See `KeanParagraph::source_index`.
+    #[serde(default)]
+    pub source_index: Option<usize>,
+    #[serde(default)]
+    pub source_unchanged: bool,
 }
 
 fn default_true() -> bool {
@@ -194,7 +227,12 @@ fn default_true() -> bool {
 pub enum KeanBlock {
     Paragraph(KeanParagraph),
     Table(KeanTable),
+    /// A hard page break (Word `<w:br w:type="page"/>`) that is not part of a paragraph
+    /// from the original file.
     PageBreak,
+    /// Where Word's last layout started a new page (`w:lastRenderedPageBreak`). Used only to
+    /// paginate the editor like Word; it is never written back as a break.
+    SoftPageBreak,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -239,6 +277,12 @@ pub struct KeanDocument {
     #[serde(default)]
     pub garuda_detected: bool,
     pub source_format: String,
+    /// The original .docx package (base64) the document was opened from. When present,
+    /// saving keeps every part of the original file (styles, headers and footers,
+    /// numbering, section settings, fonts, untouched paragraphs) and only rewrites what
+    /// was edited.
+    #[serde(default)]
+    pub source_docx_b64: Option<String>,
 }
 
 impl Default for KeanDocument {
@@ -254,6 +298,8 @@ impl Default for KeanDocument {
             floating_boxes: Vec::new(),
             runs: Vec::new(),
             page_break_before: false,
+            source_index: None,
+            source_unchanged: false,
         };
         Self {
             title: "เอกสารใหม่ - IngUn Kean".to_string(),
@@ -269,6 +315,7 @@ impl Default for KeanDocument {
             image_count: 0,
             garuda_detected: false,
             source_format: "docx".to_string(),
+            source_docx_b64: None,
         }
     }
 }
