@@ -26,6 +26,24 @@ fn kean_routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(kean::MAX_BODY_BYTES))
 }
 
+/// Where the web pages are. A downloaded build keeps them in a `static`
+/// folder beside the program; `INGUN_STATIC_DIR` can point elsewhere, and a
+/// build run from the source tree falls back to the crate's own folder.
+fn find_static_dir() -> PathBuf {
+    if let Ok(dir) = env::var("INGUN_STATIC_DIR") {
+        return PathBuf::from(dir);
+    }
+    if let Some(dir) = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.join("static")))
+    {
+        if dir.join("index.html").is_file() {
+            return dir;
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static")
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let db_path = env::var("INGUN_DB_PATH").unwrap_or_else(|_| "ingun_office.db".to_string());
@@ -44,7 +62,8 @@ async fn main() -> anyhow::Result<()> {
         admin_pass_hash: hash_secret(&admin_pass),
     };
 
-    let static_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static");
+    let static_dir = find_static_dir();
+    println!("Serving pages from {}", static_dir.display());
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)

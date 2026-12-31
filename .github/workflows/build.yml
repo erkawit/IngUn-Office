@@ -1,0 +1,220 @@
+# Test builds of IngUn Office for Windows, macOS, Linux, Android and the web.
+# Each run uploads the results as downloadable artifacts (kept 14 days).
+# It never publishes a release, tags or deploys anything.
+name: Build all platforms
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Official Tauri command-line tool from the npm registry, pinned to the
+  # same version as the tauri crate in Cargo.lock.
+  TAURI_CLI: "@tauri-apps/cli@2.13.1"
+
+jobs:
+  desktop:
+    name: ${{ matrix.app.name }} (${{ matrix.os.label }})
+    runs-on: ${{ matrix.os.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - { label: Windows, runner: windows-latest, bundles: nsis, target: "" }
+          - { label: macOS, runner: macos-latest, bundles: app, target: universal-apple-darwin }
+          - { label: Linux, runner: ubuntu-22.04, bundles: "deb,appimage", target: "" }
+        app:
+          - { id: kean, name: IngUn Kean }
+          - { id: kid, name: IngUn Kid }
+          - { id: kui, name: IngUn Kui }
+          - { id: office, name: IngUn Office }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Linux packages for the webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev file
+
+      - name: Rust targets for a universal Mac app
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: desktop-${{ runner.os }}-${{ matrix.app.id }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-${{ matrix.app.id }}-
+
+      - name: Build ${{ matrix.app.name }}
+        shell: bash
+        working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
+        run: |
+          args=(build --bundles "${{ matrix.os.bundles }}" --ci)
+          if [ -n "${{ matrix.os.target }}" ]; then args+=(--target "${{ matrix.os.target }}"); fi
+          npx --yes "$TAURI_CLI" "${args[@]}"
+
+      - name: Collect the installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="dist/${{ matrix.app.id }}"
+          mkdir -p "$out"
+          if [ -n "${{ matrix.os.target }}" ]; then dir="target/${{ matrix.os.target }}/release/bundle"; else dir="target/release/bundle"; fi
+          case "${{ runner.os }}" in
+            Windows) cp "$dir"/nsis/*.exe "$out"/ ;;
+            Linux)   cp "$dir"/deb/*.deb "$dir"/appimage/*.AppImage "$out"/ ;;
+            macOS)   for app in "$dir"/macos/*.app; do ditto -c -k --keepParent "$app" "$out/$(basename "$app").zip"; done ;;
+          esac
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.os.label }}-${{ matrix.app.id }}
+          path: dist/${{ matrix.app.id }}
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: ${{ matrix.app.name }} (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - { id: kean, name: IngUn Kean }
+          - { id: kid, name: IngUn Kid }
+          - { id: kui, name: IngUn Kui }
+          - { id: office, name: IngUn Office }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Rust targets for Android
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-${{ matrix.app.id }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-${{ matrix.app.id }}-
+
+      # The Android Gradle project calls the Tauri CLI back while it builds.
+      # Started from npx it would look for a package.json, so Android uses
+      # the cargo build of the same official CLI (crates.io, same version).
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: tauri-cli
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: cargo-tauri-2.13.1-${{ runner.os }}
+
+      - name: Install the Tauri CLI
+        if: steps.tauri-cli.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version 2.13.1 --locked
+
+      - name: Build the APK
+        working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
+        run: |
+          # The runner image ships the Android SDK and NDK.
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo tauri android init --ci
+          cargo tauri android build --apk --target aarch64 --ci
+
+      - name: Sign the APK for testing
+        working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
+        run: |
+          set -euo pipefail
+          unsigned=$(find gen/android -name '*-release-unsigned.apk' | head -1)
+          echo "Built: $unsigned"
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          # A throwaway key made in this run, only so the APK can be installed for testing.
+          keytool -genkeypair -keystore test.jks -alias test -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass testtest -keypass testtest -dname "CN=IngUn test build"
+          "$bt/zipalign" -f -p 4 "$unsigned" aligned.apk
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          "$bt/apksigner" sign --ks test.jks --ks-pass pass:testtest --key-pass pass:testtest \
+            --out "$GITHUB_WORKSPACE/dist/IngUn-${{ matrix.app.id }}-android-arm64.apk" aligned.apk
+          rm -f test.jks
+          ls -la "$GITHUB_WORKSPACE/dist"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Android-${{ matrix.app.id }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: Web version (${{ matrix.os.label }})
+    runs-on: ${{ matrix.os.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - { label: Windows, runner: windows-latest }
+          - { label: macOS, runner: macos-latest }
+          - { label: Linux, runner: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: web-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: web-${{ runner.os }}-
+
+      - name: Test
+        run: cargo test -p ingun-thai -p ingun-core -p ingun-kid-engine
+
+      - name: Build the web server
+        run: cargo build --release -p ingun-server
+
+      - name: Package the server with its pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="dist/IngUn-Web"
+          mkdir -p "$out"
+          exe=ingun-server; [ "${{ runner.os }}" = Windows ] && exe=ingun-server.exe
+          cp "target/release/$exe" "$out/"
+          cp -R crates/ingun-server/static "$out/static"
+          rm -rf "$out/static/kean/_test"
+          cat > "$out/README.txt" <<'TXT'
+          IngUn Office web version (test build)
+          1. Run ingun-server (ingun-server.exe on Windows).
+          2. Open http://localhost:8787/kean/ in a web browser for IngUn Kean,
+             or http://localhost:8787/ for the IngUn Office home page.
+          Set INGUN_PORT to use another port.
+          TXT
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Web-${{ matrix.os.label }}
+          path: dist/IngUn-Web
+          if-no-files-found: error
+          retention-days: 14
