@@ -1409,7 +1409,8 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
                 } else if !is_leading_indent_tab && (r.underline || stop_leader.as_deref() == Some("underscore")) {
                     tab_st.push_str("border-bottom:1px solid #1e293b;height:0.92em;vertical-align:baseline;");
                 }
-                inner.push_str(&format!(r#"<span class="doc-tab" style="{}">&nbsp;</span>"#, tab_st));
+                // Not editable: the caret cannot land inside a tab and lose what is typed there.
+                inner.push_str(&format!(r#"<span class="doc-tab" contenteditable="false" style="{}">&nbsp;</span>"#, tab_st));
                 continue;
             }
             if r.is_break {
