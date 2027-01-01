@@ -430,7 +430,7 @@
         <div class="rgroup">
           <div class="rg-row">
             <button class="rbtn-big accent-blue" id="btnMailMerge"><span>✉️</span><small>ผสานจดหมาย<br/>(CSV)</small></button>
-            <input type="file" id="csvMergeInput" accept=".csv" hidden />
+            <input type="file" id="csvMergeInput" hidden />
             <button class="rbtn-big" id="btnInsertMergeField"><span>{}</span><small>แทรกฟิลด์<br/>{{ชื่อ}}</small></button>
           </div>
           <div class="rg-label">สร้างจดหมาย/หนังสือเวียนหลายฉบับจากไฟล์ CSV</div>
@@ -616,7 +616,9 @@
       </div>
     </div>
   </div>
-  <input type="file" id="fontImportInput" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" multiple hidden />
+  <!-- No accept filter: Android's picker hides .ttf/.otf files because it does not know
+       their file type, so every file is shown and office-tools.js checks the extension. -->
+  <input type="file" id="fontImportInput" multiple hidden />
 
   <div class="modal" id="spacingModal" hidden>
     <div class="modal-box">

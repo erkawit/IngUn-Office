@@ -143,10 +143,14 @@
   async function importFontFiles(files) {
     let ok = 0;
     for (const file of files) {
-      if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) { toast(`${file.name} ไม่ใช่ไฟล์แบบอักษร (.ttf .otf .woff .woff2)`); continue; }
       if (file.size > 30 * 1024 * 1024) { toast(`${file.name} ใหญ่เกิน 30 MB`); continue; }
       try {
         const data = await file.arrayBuffer();
+        // Some phone file apps hand over files without their extension, so the
+        // first four bytes decide: TrueType, OpenType (OTTO), Apple 'true', WOFF, WOFF2.
+        const magic = data.byteLength >= 4 ? new DataView(data).getUint32(0) : 0;
+        const isFont = [0x00010000, 0x4f54544f, 0x74727565, 0x774f4646, 0x774f4632].includes(magic);
+        if (!isFont) { toast(`${file.name} ไม่ใช่ไฟล์แบบอักษร (.ttf .otf .woff .woff2)`); continue; }
         const info = readFontInfo(data, file.name);
         const rec = { id: `${info.family}|${info.weight}|${info.style}`, ...info, fileName: file.name, size: file.size, data, added: Date.now() };
         const old = loaded.get(rec.id);
