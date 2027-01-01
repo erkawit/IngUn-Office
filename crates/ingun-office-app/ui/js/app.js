@@ -4,7 +4,7 @@ const invoke = window.__TAURI__?.core?.invoke;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SITE = 'https://ingun-office.vercel.app/';
-let version = '0.1.7';
+let version = '0.1.8';
 
 let toastTimer;
 function showToast(msg) {

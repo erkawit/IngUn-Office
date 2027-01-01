@@ -289,10 +289,23 @@ function getActiveVisiblePage() {
   const midY = area.getBoundingClientRect().top + area.clientHeight * 0.38;
   let active = pages[0];
   let cur = 1;
-  pages.forEach((pg, idx) => {
-    const r = pg.getBoundingClientRect();
-    if (r.top <= midY) { active = pg; cur = idx + 1; }
-  });
+  if ($('#pagesContainer').classList.contains('multi-page')) {
+    // Pages side by side: the ruler follows the page with the cursor, else the first
+    // page in view.
+    const n = window.getSelection()?.anchorNode;
+    const caretPage = n && (n.nodeType === 1 ? n : n.parentElement)?.closest?.('.doc-page');
+    const top = area.getBoundingClientRect().top;
+    const idx = caretPage && pages.includes(caretPage)
+      ? pages.indexOf(caretPage)
+      : Math.max(0, pages.findIndex((pg) => pg.getBoundingClientRect().bottom > top + 10));
+    active = pages[idx];
+    cur = idx + 1;
+  } else {
+    pages.forEach((pg, idx) => {
+      const r = pg.getBoundingClientRect();
+      if (r.top <= midY) { active = pg; cur = idx + 1; }
+    });
+  }
   if (pages.length > 0) $('#sbPage').textContent = `หน้า ${cur} จาก ${pages.length}`;
   return active;
 }
@@ -432,7 +445,124 @@ function getTargetBlocks() {
     if (hit.length) return hit;
   }
   if (lastActivePara && document.body.contains(lastActivePara)) return [lastActivePara];
-  return allBlocks;
+  return [];
+}
+
+// ---- Character formatting, as in Word -------------------------------------------
+// A font or size applies to the selected text only. With no selection it applies to
+// the word under the cursor, or, between words, to what is typed next. Paragraphs and
+// the rest of the document keep their own formatting.
+const WORDS = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+const RUN_SKIP = '.tb-ui, .doc-tab, .doc-float-img, .doc-float-line';
+
+function inDocument(node) {
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  return !!el?.closest?.('.doc-page-inner');
+}
+
+function wordRangeAt(range) {
+  const t = range.startContainer;
+  if (!WORDS || t.nodeType !== 3) return null;
+  const o = range.startOffset;
+  for (const sg of WORDS.segment(t.data)) {
+    const end = sg.index + sg.segment.length;
+    if (sg.isWordLike && o > sg.index && o < end) {
+      const r = document.createRange();
+      r.setStart(t, sg.index);
+      r.setEnd(t, end);
+      return r;
+    }
+  }
+  return null;
+}
+
+function textNodesInRange(range) {
+  const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentNode;
+  const out = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      if (!n.data.length || n.parentElement?.closest(RUN_SKIP)) return NodeFilter.FILTER_REJECT;
+      try { return range.intersectsNode(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; } catch { return NodeFilter.FILTER_REJECT; }
+    },
+  });
+  let n;
+  while ((n = w.nextNode())) {
+    if (n === range.endContainer && range.endOffset === 0) continue;
+    if (n === range.startContainer && range.startOffset >= n.length) continue;
+    out.push(n);
+  }
+  return out;
+}
+
+function applyRunStyle(prop, value) {
+  restoreEditorSelection();
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !inDocument(sel.anchorNode)) {
+    showToast('วางเคอร์เซอร์หรือเลือกข้อความในเอกสารก่อน');
+    return false;
+  }
+  // Thai distributed lines are display wrappers: give the paragraphs back their plain
+  // text first (the selection is kept).
+  const first = sel.getRangeAt(0);
+  $$('.doc-page-inner p, .doc-page-inner h1, .doc-page-inner h2, .doc-page-inner h3, .doc-page-inner li').forEach((b) => {
+    try { if (first.intersectsNode(b)) ThaiLayout.release(b); } catch { /* detached */ }
+  });
+  let range = sel.getRangeAt(0);
+  const wasCollapsed = range.collapsed;
+  if (wasCollapsed) {
+    const word = wordRangeAt(range);
+    if (!word) {
+      // Between words: what is typed next takes the new format.
+      const span = document.createElement('span');
+      span.style[prop] = value;
+      span.textContent = '\u200B';
+      range.insertNode(span);
+      const r = document.createRange();
+      r.setStart(span.firstChild, 1);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      savedRange = r.cloneRange();
+      return true;
+    }
+    range = word;
+  }
+  const caret = wasCollapsed ? { node: sel.anchorNode, offset: sel.anchorOffset } : null;
+  const nodes = textNodesInRange(range);
+  if (!nodes.length) return false;
+  const done = [];
+  nodes.forEach((t) => {
+    let node = t;
+    if (node === range.endContainer && range.endOffset < node.length) node.splitText(range.endOffset);
+    if (node === range.startContainer && range.startOffset > 0) {
+      node = node.splitText(range.startOffset);
+      if (caret && caret.node === t && caret.offset >= range.startOffset) { caret.node = node; caret.offset -= range.startOffset; }
+    }
+    let span = node.parentElement;
+    const solo = span && span.tagName === 'SPAN' && span.childNodes.length === 1
+      && !span.classList.contains('tdj') && !span.classList.contains('doc-tab') && !span.classList.contains('doc-float-txbx');
+    if (!solo) {
+      span = document.createElement('span');
+      node.parentNode.insertBefore(span, node);
+      span.appendChild(node);
+    }
+    span.style[prop] = value;
+    done.push(node);
+  });
+  const r = document.createRange();
+  if (caret && caret.node.isConnected) {
+    r.setStart(caret.node, Math.min(caret.offset, caret.node.length));
+    r.collapse(true);
+  } else {
+    r.setStartBefore(done[0]);
+    r.setEndAfter(done[done.length - 1]);
+  }
+  sel.removeAllRanges();
+  sel.addRange(r);
+  savedRange = r.cloneRange();
+  ThaiLayout.schedule(80);
+  $('#pagesContainer').dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
 }
 
 // Live Ribbon Inspector: reflect actual font family, exact pt size, line-height, B/I/U & alignment at cursor!
@@ -581,27 +711,50 @@ async function saveDocx(toDownloads = false) {
   }
 }
 
-async function exportPdf() {
+// Print and Export PDF both go through the webview's own print engine (ingun-print.js),
+// so the PDF and the paper show exactly what is on screen.
+function printJob() {
   const doc = collectDoc();
-  if (!(await KeanEngine.available())) return window.print();
+  return {
+    title: doc.title,
+    page: { width: `${pageW}cm`, height: `${pageH}cm`, margin: '0' },
+    build() {
+      const pages = $$('#pagesContainer .doc-page');
+      if (!pages.length) { showToast('ยังไม่มีหน้าเอกสาร'); return null; }
+      const box = document.createElement('div');
+      pages.forEach((pg) => {
+        const c = pg.cloneNode(true);
+        c.classList.add('ip-page');
+        c.style.width = `${pageW}cm`;
+        // A page that fits its sheet prints as exactly one sheet (rounding must not
+        // push a sliver onto a blank extra sheet); a longer page runs on.
+        if (pg.offsetHeight <= (pageH * 96) / 2.54 + 2) {
+          c.style.minHeight = '0';
+          c.style.height = `calc(${pageH}cm - 1px)`;
+        } else c.style.minHeight = `${pageH}cm`;
+        c.querySelectorAll('.doc-page-inner').forEach((el) => el.classList.remove('gridlines', 'para-marks'));
+        // Screen-only helpers (textbox handles, selection marks) stay off the paper.
+        c.querySelectorAll(".tb-ui, .resize-handle").forEach((el) => el.remove());
+        box.appendChild(c);
+      });
+      return box;
+    },
+  };
+}
+
+async function exportPdf() {
   try {
-    const b64 = await engine('kean_export_pdf', { doc });
-    downloadBase64(b64, `${doc.title}.pdf`, 'application/pdf');
-    showToast('ส่งออก PDF สำเร็จ');
+    const out = await IngUnPrint.exportPdf(printJob());
+    if (out === 'print') showToast('เลือก “บันทึกเป็น PDF” ในหน้าพิมพ์ แล้วเลือกที่บันทึก');
+    else if (out) showToast(`บันทึก PDF แล้วที่ ${out}`);
   } catch (e) {
     showToast(`ส่งออก PDF ไม่สำเร็จ: ${e}`);
   }
 }
 
 async function printDocument() {
-  const doc = collectDoc();
-  if (!invoke) {
-    window.print();
-    return;
-  }
   try {
-    const msg = await invoke('kean_print_pdf', { doc });
-    showToast(msg + ' — กด Cmd+P ใน Preview เพื่อสั่งพิมพ์ได้ทันที');
+    await IngUnPrint.print(printJob());
   } catch (e) {
     showToast(`สั่งพิมพ์ไม่สำเร็จ: ${e}`);
   }
@@ -632,33 +785,9 @@ $('#btnTableBordersToggle').addEventListener('click', () => {
 });
 
 function applyExactSize(pt) {
-  const n = Math.max(6, Math.min(96, Number(pt) || 16));
+  const n = Math.max(1, Math.min(1638, Number(pt) || 16));
   $('#fontSize').value = String(n);
-  restoreEditorSelection();
-  const sel = window.getSelection();
-  if (sel && !sel.isCollapsed && savedRange) {
-    const blocks = getTargetBlocks();
-    // If full block(s) or multiple runs selected, update spans inside range or wrap cleanly
-    const frag = savedRange.extractContents();
-    frag.querySelectorAll?.('[style*="font-size"]').forEach((s) => { s.style.fontSize = `${n}pt`; });
-    const wrap = document.createElement('span');
-    wrap.style.fontSize = `${n}pt`;
-    wrap.appendChild(frag);
-    savedRange.insertNode(wrap);
-    sel.removeAllRanges();
-    const nr = document.createRange();
-    nr.selectNodeContents(wrap);
-    sel.addRange(nr);
-    savedRange = nr.cloneRange();
-    if (!blocks.length) $$('.doc-page-inner').forEach((el) => (el.style.fontSize = `${n}pt`));
-  } else {
-    const targets = getTargetBlocks();
-    targets.forEach((b) => {
-      b.style.fontSize = `${n}pt`;
-      b.querySelectorAll('[style*="font-size"]').forEach((s) => { s.style.fontSize = `${n}pt`; });
-    });
-  }
-  showToast(`ปรับขนาดตัวอักษรเป็น ${n} pt แล้ว`);
+  applyRunStyle('fontSize', `${n}pt`);
 }
 $('#fontSize').addEventListener('change', (e) => applyExactSize(e.target.value));
 $('#btnFontGrow').addEventListener('click', () => applyExactSize((parseFloat($('#fontSize').value) || 16) + 1));
@@ -666,13 +795,7 @@ $('#btnFontShrink').addEventListener('click', () => applyExactSize((parseFloat($
 
 $('#fontFamily').addEventListener('change', (e) => {
   const ff = `'${e.target.value}','TH SarabunIT๙','TH SarabunPSK','Sarabun',sans-serif`;
-  restoreEditorSelection();
-  const targets = getTargetBlocks();
-  targets.forEach((b) => {
-    b.style.fontFamily = ff;
-    b.querySelectorAll('[style*="font-family"]').forEach((s) => { s.style.fontFamily = ff; });
-  });
-  showToast(`เปลี่ยนแบบอักษรเป็น ${e.target.value}`);
+  applyRunStyle('fontFamily', ff);
 });
 
 $('#lineSpacing').addEventListener('change', (e) => {
@@ -680,7 +803,7 @@ $('#lineSpacing').addEventListener('change', (e) => {
   restoreEditorSelection();
   const targets = getTargetBlocks();
   targets.forEach((b) => { b.style.lineHeight = lh; });
-  $$('.doc-page-inner').forEach((el) => { el.style.lineHeight = lh; });
+  ThaiLayout.schedule(80);
   showToast(`ปรับระยะห่างระหว่างบรรทัดเป็น ${lh} เท่า (${targets.length} ย่อหน้า)`);
 });
 
@@ -993,7 +1116,7 @@ function setViewMode(mode) {
 ['#btnViewWeb', '#sbWeb'].forEach((id) => $(id).addEventListener('click', () => setViewMode('web')));
 
 function setZoom(v) {
-  zoomPct = Math.max(25, Math.min(170, Number(v) || 100));
+  zoomPct = Math.max(10, Math.min(500, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;

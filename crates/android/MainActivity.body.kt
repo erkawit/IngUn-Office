@@ -25,9 +25,12 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // IngUn: fonts shared by IngUn Office (IngUnFonts.kt). Added before the page loads.
+  // IngUn: fonts shared by IngUn Office (IngUnFonts.kt) and printing (IngUnPrint.kt).
+  // Added before the page loads.
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(IngUnFontsBridge(this), "IngUnAndroidFonts")
+    // Printing and "Save as PDF" through the phone's print screen (IngUnPrint.kt).
+    webView.addJavascriptInterface(IngUnPrintBridge(this, webView), "IngUnAndroidPrint")
   }
 }

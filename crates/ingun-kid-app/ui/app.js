@@ -384,8 +384,10 @@ function highlightSelection() {
   $('#btnItalic').classList.toggle('active', !!cell?.italic);
   $('#btnBorder').classList.toggle('active', !!cell?.has_border);
   $('#btnWrapThai').classList.toggle('active', !!cell?.wrap_thai);
-  if (cell?.font_size) $('#cellFontSize').value = cell.font_size;
-  if (cell?.font_family) $('#cellFont').value = cell.font_family;
+  // The boxes show this cell's own font, or the sheet's default, never the previous
+  // cell's: a value left over from another cell would be applied by mistake.
+  $('#cellFontSize').value = cell?.font_size || 14;
+  $('#cellFont').value = cell?.font_family || $('#cellFont').options[0]?.value || '';
   const num = cell ? parseFloat(String(cell.value).replace(/,/g, '')) : NaN;
   $('#sbStats').textContent = !isNaN(num) ? `ค่า: ${num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : (cell?.value ? `${cell.value.length} ตัวอักษร` : 'เซลล์ว่าง');
 }
@@ -436,17 +438,65 @@ $('#excelGrid').addEventListener('click', (e) => {
   selectedAddr = td.dataset.addr;
   highlightSelection();
 });
-function startInlineEdit(td) {
-  if (!td) return;
+// Moves the selected cell, as the arrow, Enter and Tab keys do in Excel.
+function moveSelection(dir) {
+  const { r, c } = parseAddr(selectedAddr);
+  const nr = dir === 'down' ? Math.min(displayRows - 1, r + 1) : dir === 'up' ? Math.max(0, r - 1) : r;
+  const nc = dir === 'right' ? Math.min(displayCols - 1, c + 1) : dir === 'left' ? Math.max(0, c - 1) : c;
+  selectedAddr = `${colLetters(nc)}${nr + 1}`;
+  highlightSelection();
+  document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// Editing a cell, as in Excel: typing on a selected cell replaces what is in it,
+// double click or F2 edits it; Enter keeps the entry and moves down (Shift+Enter up),
+// Tab moves right (Shift+Tab left), Esc leaves the cell as it was, Alt+Enter starts a
+// new line inside the cell.
+function startInlineEdit(td, typed) {
+  if (!td || td.isContentEditable) return;
   const addr = td.dataset.addr;
+  const before = activeSheet().cells[addr]?.raw || '';
   td.contentEditable = 'true';
-  td.textContent = activeSheet().cells[addr]?.raw || '';
+  td.textContent = typed != null ? typed : before;
   td.focus();
-  const commit = () => { td.contentEditable = 'false'; setCellValue(addr, td.textContent); };
-  td.addEventListener('blur', commit, { once: true });
-  td.addEventListener('keydown', (ke) => {
-    if (ke.key === 'Enter' && !ke.shiftKey) { ke.preventDefault(); td.blur(); }
-  });
+  const caret = document.createRange();
+  caret.selectNodeContents(td);
+  caret.collapse(false);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(caret);
+  let finished = false;
+  const onKey = (ke) => {
+    if (ke.isComposing) return;
+    // Keys used here are not also taken by the sheet's own navigation.
+    if (ke.key === 'Enter' || ke.key === 'Tab' || ke.key === 'Escape') ke.stopPropagation();
+    if (ke.key === 'Enter' && ke.altKey) {
+      ke.preventDefault();
+      document.execCommand('insertLineBreak');
+    } else if (ke.key === 'Enter') {
+      ke.preventDefault();
+      finish(true, ke.shiftKey ? 'up' : 'down');
+    } else if (ke.key === 'Tab') {
+      ke.preventDefault();
+      finish(true, ke.shiftKey ? 'left' : 'right');
+    } else if (ke.key === 'Escape') {
+      ke.preventDefault();
+      ke.stopPropagation();
+      finish(false);
+    }
+  };
+  const finish = (save, move) => {
+    if (finished) return;
+    finished = true;
+    td.removeEventListener('keydown', onKey);
+    td.contentEditable = 'false';
+    const text = (td.innerText || '').replace(/\n$/, '');
+    if (save && text !== before) setCellValue(addr, text);
+    else renderGrid();
+    if (move) moveSelection(move);
+  };
+  td.addEventListener('blur', () => finish(true), { once: true });
+  td.addEventListener('keydown', onKey);
 }
 $('#excelGrid').addEventListener('dblclick', (e) => startInlineEdit(e.target.closest('td')));
 $('#btnApplyFormula').addEventListener('click', () => setCellValue(selectedAddr, $('#formulaInput').value));
@@ -646,21 +696,93 @@ async function saveXlsx(toDisk = false) {
   } catch (e) { showToast(`บันทึกไม่สำเร็จ: ${e}`); }
 }
 
-async function exportPdf() {
+// ---- Print and Export PDF (ingun-print.js) ------------------------------------
+// The used part of the sheet, drawn at 100% without row and column headings, as
+// Excel prints it: cell borders print, the screen's gridlines do not.
+function usedRange(sheet) {
+  let maxR = -1, maxC = -1;
+  const parse = (addr) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(addr);
+    if (!m) return null;
+    let c = 0;
+    for (const ch of m[1]) c = c * 26 + (ch.charCodeAt(0) - 64);
+    return [Number(m[2]) - 1, c - 1];
+  };
+  for (const [addr, cell] of Object.entries(sheet.cells || {})) {
+    if (!cell || !(String(cell.value ?? '') !== '' || cell.bg || cell.has_border)) continue;
+    const rc = parse(addr);
+    if (!rc) continue;
+    maxR = Math.max(maxR, rc[0]);
+    maxC = Math.max(maxC, rc[1]);
+  }
+  for (const m of sheet.merges || []) {
+    if (maxR >= m.start_row && maxC >= m.start_col) { maxR = Math.max(maxR, m.end_row); maxC = Math.max(maxC, m.end_col); }
+  }
+  return maxR < 0 ? null : { rows: maxR + 1, cols: maxC + 1 };
+}
+
+function printJob() {
   workbook.title = $('#wbTitle').value.trim() || 'Book1';
-  if (!invoke) return window.print();
-  const b64 = await invoke('kid_export_pdf', { workbook });
-  downloadBase64(b64, `${workbook.title}.pdf`, 'application/pdf');
-  showToast('ส่งออก PDF สำเร็จ');
+  const sheet = activeSheet();
+  const used = usedRange(sheet);
+  let widthPx = 0;
+  if (used) for (let c = 0; c < used.cols; c++) widthPx += sheet.col_widths?.[c] || 96;
+  // A4 with 1.5 cm margins: 18 cm across in portrait, 26.7 cm in landscape.
+  const cmPx = 96 / 2.54;
+  const wide = widthPx > 18 * cmPx;
+  const room = (wide ? 26.7 : 18) * cmPx;
+  const fit = widthPx > room ? room / widthPx : 1;
+  return {
+    title: workbook.title,
+    page: wide ? { width: '29.7cm', height: '21cm', margin: '15mm' } : { width: '21cm', height: '29.7cm', margin: '15mm' },
+    build() {
+      if (!used) { showToast('แผ่นงานนี้ยังไม่มีข้อมูลให้พิมพ์'); return null; }
+      const { origin, skip } = buildMergeMaps(sheet);
+      const base = getComputedStyle($('#excelGrid'));
+      let html = `<table class="ip-sheet" style="border-collapse:collapse;table-layout:fixed;width:${widthPx}px;font-family:${base.fontFamily};font-size:${base.fontSize};zoom:${fit}"><colgroup>`;
+      for (let c = 0; c < used.cols; c++) html += `<col style="width:${sheet.col_widths?.[c] || 96}px">`;
+      html += '</colgroup><tbody>';
+      for (let r = 0; r < used.rows; r++) {
+        html += `<tr style="height:${sheet.row_heights?.[r] || 24}px">`;
+        for (let c = 0; c < used.cols; c++) {
+          const key = `${r},${c}`;
+          if (skip.has(key)) continue;
+          const cell = sheet.cells[`${colLetters(c)}${r + 1}`];
+          const merge = origin.get(key);
+          const span = merge ? `${merge.colspan > 1 ? ` colspan="${merge.colspan}"` : ''}${merge.rowspan > 1 ? ` rowspan="${merge.rowspan}"` : ''}` : '';
+          const st = ['padding:2px 6px', 'vertical-align:middle', 'line-height:1.25', 'overflow:hidden'];
+          st.push(cell?.wrap_thai ? 'white-space:pre-wrap;word-break:break-word' : 'white-space:nowrap');
+          if (cell?.has_border) st.push('border:1px solid #334155');
+          if (cell?.bold) st.push('font-weight:700');
+          if (cell?.italic) st.push('font-style:italic');
+          if (cell?.bg) st.push(`background:${cell.bg}`);
+          if (cell?.color) st.push(`color:${cell.color}`);
+          if (cell?.align) st.push(`text-align:${cell.align === 'thai_distribute' ? 'justify' : cell.align}`);
+          if (cell?.font_size) st.push(`font-size:${cell.font_size}px`);
+          if (cell?.font_family) st.push(`font-family:'${cell.font_family}',sans-serif`);
+          html += `<td${span} style="${st.join(';')}">${cell ? escapeHtml(cell.value) : ''}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      const box = document.createElement('div');
+      box.className = 'ip-page';
+      box.innerHTML = html;
+      return box;
+    },
+  };
+}
+
+async function exportPdf() {
+  try {
+    const out = await IngUnPrint.exportPdf(printJob());
+    if (out === 'print') showToast('เลือก “บันทึกเป็น PDF” ในหน้าพิมพ์ แล้วเลือกที่บันทึก');
+    else if (out) showToast(`บันทึก PDF แล้วที่ ${out}`);
+  } catch (e) { showToast(`ส่งออก PDF ไม่สำเร็จ: ${e}`); }
 }
 
 async function printWorkbook() {
-  workbook.title = $('#wbTitle').value.trim() || 'Book1';
-  if (!invoke) return window.print();
-  try {
-    const msg = await invoke('kid_print_pdf', { workbook });
-    showToast(msg + ' — กด Cmd+P ใน Preview เพื่อพิมพ์ได้ทันที');
-  } catch (e) { showToast(`พิมพ์ไม่สำเร็จ: ${e}`); }
+  try { await IngUnPrint.print(printJob()); } catch (e) { showToast(`พิมพ์ไม่สำเร็จ: ${e}`); }
 }
 
 // Modals
@@ -789,13 +911,19 @@ window.addEventListener('keydown', (e) => {
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'SELECT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
 
-  const { r, c } = parseAddr(selectedAddr);
-  if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); selectedAddr = `${colLetters(c)}${Math.min(displayRows, r + 2)}`; highlightSelection(); }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); selectedAddr = `${colLetters(c)}${Math.max(1, r)}`; highlightSelection(); }
-  else if (e.key === 'ArrowRight' || e.key === 'Tab') { e.preventDefault(); selectedAddr = `${colLetters(Math.min(displayCols - 1, c + 1))}${r + 1}`; highlightSelection(); }
-  else if (e.key === 'ArrowLeft') { e.preventDefault(); selectedAddr = `${colLetters(Math.max(0, c - 1))}${r + 1}`; highlightSelection(); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); $('#btnClearCell').click(); }
-  else if (e.key === 'F2') { e.preventDefault(); startInlineEdit(document.querySelector(`td[data-addr="${selectedAddr}"]`)); }
+  const cellTd = () => document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`);
+  if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); moveSelection('down'); }
+  else if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) { e.preventDefault(); moveSelection('up'); }
+  else if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); moveSelection('right'); }
+  else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); moveSelection('left'); }
+  else if (e.key === 'Delete') { e.preventDefault(); $('#btnClearCell').click(); }
+  else if (e.key === 'Backspace') { e.preventDefault(); startInlineEdit(cellTd(), ''); }
+  else if (e.key === 'F2') { e.preventDefault(); startInlineEdit(cellTd()); }
+  else if (e.key.length === 1 && !e.altKey && !e.isComposing) {
+    // Typing on a selected cell starts a new entry in it, as in Excel.
+    e.preventDefault();
+    startInlineEdit(cellTd(), e.key);
+  }
 });
 
 window.addEventListener('wheel', (e) => {
