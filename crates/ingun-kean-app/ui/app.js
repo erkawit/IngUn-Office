@@ -991,7 +991,7 @@ function setViewMode(mode) {
 ['#btnViewWeb', '#sbWeb'].forEach((id) => $(id).addEventListener('click', () => setViewMode('web')));
 
 function setZoom(v) {
-  zoomPct = Math.max(50, Math.min(170, Number(v) || 100));
+  zoomPct = Math.max(25, Math.min(170, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;

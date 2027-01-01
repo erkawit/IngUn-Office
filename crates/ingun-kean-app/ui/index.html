@@ -2,11 +2,12 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <title>IngUn Kean (เขียน)</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="mobile.css" />
 </head>
 <body>
   <!-- ================================================================
@@ -548,7 +549,7 @@
         <button class="sb-view-btn active" id="sbPrint" title="เค้าโครงเหมือนพิมพ์">📄</button>
         <button class="sb-view-btn" id="sbWeb" title="เค้าโครงเว็บ">🌐</button>
         <button class="sb-btn" id="btnZoomOut">−</button>
-        <input type="range" id="zoomRange" min="50" max="170" value="100" />
+        <input type="range" id="zoomRange" min="25" max="170" value="100" />
         <button class="sb-btn" id="btnZoomIn">+</button>
         <span id="sbZoom">100%</span>
       </div>
@@ -610,5 +611,6 @@
   <script src="thai-layout.js"></script>
   <script src="kean-doc.js"></script>
   <script src="app.js"></script>
+  <script src="mobile.js"></script>
 </body>
 </html>

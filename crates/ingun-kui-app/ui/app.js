@@ -257,7 +257,7 @@ function renderSlideInto(container, slide, interactive) {
 
   if (!interactive) return;
 
-  container.addEventListener('mousedown', (ev) => {
+  container.addEventListener('pointerdown', (ev) => {
     if (ev.target === container) {
       selectedElId = null;
       container.querySelectorAll('.s-el').forEach((n) => n.classList.remove('selected'));
@@ -266,8 +266,10 @@ function renderSlideInto(container, slide, interactive) {
   });
 
   container.querySelectorAll('.s-el').forEach((node) => {
-    node.addEventListener('mousedown', (ev) => {
+    // Pointer events work for mouse, touch and pen alike.
+    node.addEventListener('pointerdown', (ev) => {
       if (node.isContentEditable) return;
+      if (ev.button > 0) return;
       ev.stopPropagation();
       const el = slide.elements.find((x) => x.id === node.dataset.id);
       if (!el) return;
@@ -283,8 +285,11 @@ function renderSlideInto(container, slide, interactive) {
       const rect = container.getBoundingClientRect();
       const startX = ev.clientX, startY = ev.clientY;
       const origX = el.x, origY = el.y, origW = el.width, origH = el.height;
+      let moved = false;
+      if (ev.pointerType !== 'mouse') ev.preventDefault();
 
       const onMove = (me) => {
+        if (Math.abs(me.clientX - startX) + Math.abs(me.clientY - startY) > 4) moved = true;
         const dxPct = ((me.clientX - startX) / rect.width) * 100;
         const dyPct = ((me.clientY - startY) / rect.height) * 100;
         if (isResize) {
@@ -300,12 +305,16 @@ function renderSlideInto(container, slide, interactive) {
         }
       };
       const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
         if ($('#chkAutoSave').checked) saveRecent(deck);
+        // On a touch screen, a tap on the selected box (no drag) starts typing in it.
+        if (!moved && !isResize && ev.pointerType === 'touch') node.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     });
 
     node.addEventListener('dblclick', () => {
@@ -532,7 +541,7 @@ $('#chkRulers').addEventListener('change', (e) => {
 $('#chkGuides').addEventListener('change', (e) => $('#slideCanvas').classList.toggle('show-guides', e.target.checked));
 
 function setZoom(v) {
-  zoomPct = Math.max(50, Math.min(150, Number(v) || 100));
+  zoomPct = Math.max(25, Math.min(150, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;
