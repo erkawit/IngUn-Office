@@ -67,6 +67,9 @@ jobs:
         shell: bash
         working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
         run: |
+          # The cached target folder still holds installers from older
+          # versions; clear them so only this build's files are collected.
+          rm -rf ../../../target/release/bundle ../../../target/*/release/bundle
           args=(build --bundles "${{ matrix.os.bundles }}" --ci)
           if [ -n "${{ matrix.os.target }}" ]; then args+=(--target "${{ matrix.os.target }}"); fi
           npx --yes "$TAURI_CLI" "${args[@]}"
@@ -148,6 +151,12 @@ jobs:
           find "$res" -path '*/mipmap-*' -name 'ic_launcher*' -delete
           cp -R icons/android/. "$res"/
           ls "$res"/mipmap-anydpi-v26 "$res"/mipmap-xxxhdpi
+          # Keep the app below the status bar and above the keyboard: swap in
+          # IngUn's MainActivity body, keeping the generated package line.
+          act=$(find gen/android/app/src/main -name MainActivity.kt)
+          { grep -m1 '^package ' "$act"; cat ../../android/MainActivity.body.kt; } > "$act.new"
+          mv "$act.new" "$act"
+          cat "$act"
           cargo tauri android build --apk --target aarch64 --ci
 
       - name: Sign the APK for testing
