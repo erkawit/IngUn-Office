@@ -377,6 +377,9 @@ struct AnchorState {
     has_visible_stroke: bool,
     stroke_no_fill: bool,
     had_blip: bool,
+    /// A VML shape (`v:shape`, `v:rect` …) placed with `position:absolute`, as older
+    /// Word files store text boxes. It becomes `active` once its `v:textbox` starts.
+    vml: bool,
     txbx_paras: Vec<KeanParagraph>,
 }
 
@@ -558,6 +561,26 @@ fn parse_body_blocks(
                             ..Default::default()
                         };
                     }
+                    "shape" | "rect" | "roundrect" | "oval"
+                        if !anchor.active && e.name().as_ref().starts_with(b"v:") =>
+                    {
+                        if let Some(g) = get_attr(&e, "style").as_deref().and_then(parse_vml_position) {
+                            let stroked = get_attr(&e, "stroked")
+                                .map(|v| !matches!(v.as_str(), "f" | "false"))
+                                .unwrap_or(true);
+                            anchor = AnchorState {
+                                vml: true,
+                                behind_doc: g.z_index < 0,
+                                offset_x_px: Some(g.left_px),
+                                offset_y_px: Some(g.top_px),
+                                width_px: g.width_px,
+                                height_px: g.height_px,
+                                has_visible_stroke: stroked,
+                                ..Default::default()
+                            };
+                        }
+                    }
+                    "textbox" if anchor.vml => anchor.active = true,
                     "positionH" => {
                         anchor.in_pos_h = true;
                         anchor.rel_h = get_attr(&e, "relativeFrom");
@@ -858,31 +881,13 @@ fn parse_body_blocks(
                     "positionV" => anchor.in_pos_v = false,
                     "ln" => anchor.in_ln = false,
                     "anchor" => {
-                        // Emit anchored textbox or drawn horizontal rule onto outermost paragraph!
-                        if !anchor.had_blip {
-                            let w = anchor.width_px.unwrap_or(140.0);
-                            let h = anchor.height_px.unwrap_or(0.0);
-                            let x = anchor.offset_x_px.unwrap_or(0.0);
-                            let y = anchor.offset_y_px.unwrap_or(0.0);
-                            let is_line = matches!(
-                                anchor.prst_geom.as_deref(),
-                                Some("line") | Some("straightConnector1")
-                            ) || (h <= 2.5 && anchor.has_visible_stroke && anchor.txbx_paras.is_empty());
-                            if !anchor.txbx_paras.is_empty() || is_line {
-                                if let Some(outer) = p_stack.first_mut() {
-                                    outer.para.floating_boxes.push(KeanFloatingBox {
-                                        offset_x_px: x,
-                                        offset_y_px: y,
-                                        width_px: w,
-                                        height_px: h,
-                                        is_line,
-                                        has_border: anchor.has_visible_stroke && !anchor.stroke_no_fill,
-                                        behind_doc: anchor.behind_doc,
-                                        paragraphs: std::mem::take(&mut anchor.txbx_paras),
-                                    });
-                                }
-                            }
-                        }
+                        emit_floating_box(&mut anchor, &mut p_stack);
+                        anchor = AnchorState::default();
+                    }
+                    "shape" | "rect" | "roundrect" | "oval"
+                        if anchor.vml && e.name().as_ref().starts_with(b"v:") =>
+                    {
+                        emit_floating_box(&mut anchor, &mut p_stack);
                         anchor = AnchorState::default();
                     }
                     "inline" => anchor = AnchorState::default(),
@@ -1080,6 +1085,81 @@ fn parse_body_blocks(
     }
 
     Ok((blocks, flat_paragraphs, flat_tables, image_count, margins))
+}
+
+
+/// Puts an anchored text box or drawn line on the outermost open paragraph.
+fn emit_floating_box(anchor: &mut AnchorState, p_stack: &mut [ParaFrame]) {
+    if !anchor.had_blip {
+        let w = anchor.width_px.unwrap_or(140.0);
+        let h = anchor.height_px.unwrap_or(0.0);
+        let x = anchor.offset_x_px.unwrap_or(0.0);
+        let y = anchor.offset_y_px.unwrap_or(0.0);
+        let is_line = matches!(
+            anchor.prst_geom.as_deref(),
+            Some("line") | Some("straightConnector1")
+        ) || (h <= 2.5 && anchor.has_visible_stroke && anchor.txbx_paras.is_empty());
+        if !anchor.txbx_paras.is_empty() || is_line {
+            if let Some(outer) = p_stack.first_mut() {
+                outer.para.floating_boxes.push(KeanFloatingBox {
+                    offset_x_px: x,
+                    offset_y_px: y,
+                    width_px: w,
+                    height_px: h,
+                    is_line,
+                    has_border: anchor.has_visible_stroke && !anchor.stroke_no_fill,
+                    behind_doc: anchor.behind_doc,
+                    paragraphs: std::mem::take(&mut anchor.txbx_paras),
+                });
+            }
+        }
+    }
+}
+
+struct VmlPosition {
+    left_px: f32,
+    top_px: f32,
+    width_px: Option<f32>,
+    height_px: Option<f32>,
+    z_index: i64,
+}
+
+/// Reads the CSS-like `style` of a VML shape. Only absolutely placed shapes count:
+/// inline VML pictures keep flowing with the text.
+fn parse_vml_position(style: &str) -> Option<VmlPosition> {
+    let mut absolute = false;
+    let (mut left, mut top, mut width, mut height, mut z) = (0.0f32, 0.0f32, None, None, 0i64);
+    for part in style.split(';') {
+        let Some((k, v)) = part.split_once(':') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        match k {
+            "position" => absolute = v == "absolute",
+            "margin-left" => left = css_len_px(v).unwrap_or(0.0),
+            "margin-top" => top = css_len_px(v).unwrap_or(0.0),
+            "width" => width = css_len_px(v),
+            "height" => height = css_len_px(v),
+            "z-index" => z = v.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    absolute.then_some(VmlPosition { left_px: left, top_px: top, width_px: width, height_px: height, z_index: z })
+}
+
+/// CSS length in VML (pt, in, cm, mm, px, or bare EMU-free numbers as px) to 96-dpi px.
+fn css_len_px(v: &str) -> Option<f32> {
+    let v = v.trim();
+    let (num, unit) = match v.find(|c: char| c.is_ascii_alphabetic()) {
+        Some(i) => (&v[..i], &v[i..]),
+        None => (v, "px"),
+    };
+    let n: f32 = num.trim().parse().ok()?;
+    Some(match unit {
+        "pt" => n * 96.0 / 72.0,
+        "in" => n * 96.0,
+        "cm" => n * 96.0 / 2.54,
+        "mm" => n * 96.0 / 25.4,
+        _ => n,
+    })
 }
 
 fn push_image_if_found(
