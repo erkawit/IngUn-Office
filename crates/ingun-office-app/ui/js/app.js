@@ -4,7 +4,7 @@ const invoke = window.__TAURI__?.core?.invoke;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SITE = 'https://ingun-office.vercel.app/';
-let version = '0.1.6';
+let version = '0.1.7';
 
 let toastTimer;
 function showToast(msg) {
@@ -220,6 +220,27 @@ const faces = new Map(); // file -> { face, info }
 let fontFiles = [];
 let sharedFonts = true;
 
+// On Android the fonts live in this app and are lent, read-only, to Kean, Kid and Kui
+// (crates/android/IngUnFonts.kt). Its bridge answers the same questions as the desktop
+// commands, in JSON.
+const androidFonts = window.IngUnAndroidFonts;
+async function fontCall(cmd, args = {}) {
+  if (!androidFonts) return invoke(cmd, args);
+  const parse = (text) => {
+    const v = JSON.parse(text);
+    if (v && v.error) throw new Error(v.error);
+    return v;
+  };
+  switch (cmd) {
+    case 'office_fonts_place': return { shared: true, android: true };
+    case 'suite_fonts_list': return parse(androidFonts.list());
+    case 'suite_font_read': return parse(androidFonts.read(args.file)).data;
+    case 'office_fonts_add': return parse(androidFonts.add(args.name, args.dataB64)).file;
+    case 'office_fonts_remove': parse(androidFonts.remove(args.file)); return null;
+    default: return invoke(cmd, args);
+  }
+}
+
 function b64ToBuf(b64) {
   const bin = atob(b64);
   const buf = new Uint8Array(bin.length);
@@ -240,7 +261,7 @@ const isFontBuf = (buf) => {
 
 async function loadFace(file) {
   if (faces.has(file)) return faces.get(file);
-  const buf = b64ToBuf(await invoke('suite_font_read', { file }));
+  const buf = b64ToBuf(await fontCall('suite_font_read', { file }));
   const info = readFontInfo(buf, file);
   let face = null;
   try {
@@ -254,11 +275,12 @@ async function loadFace(file) {
 }
 
 async function refreshFonts() {
-  if (!invoke) { fontFiles = []; return; }
+  if (!invoke && !androidFonts) { fontFiles = []; return; }
   try {
-    const place = await invoke('office_fonts_place');
+    const place = await fontCall('office_fonts_place');
     sharedFonts = !!place.shared;
-    fontFiles = sharedFonts ? await invoke('suite_fonts_list') : [];
+    if (place.android) $('#btnOpenFontFolder').hidden = true;
+    fontFiles = sharedFonts ? await fontCall('suite_fonts_list') : [];
   } catch { fontFiles = []; }
   $('#quickFonts').textContent = fontFiles.length ? `นำเข้าไว้ ${fontFiles.length} ไฟล์ ใช้ได้ทั้ง 3 โปรแกรม` : 'นำเข้าครั้งเดียว ใช้ได้ทั้ง 3 โปรแกรม';
 }
@@ -270,7 +292,7 @@ const sizeText = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Mat
 async function renderFonts() {
   const list = $('#fontList');
   const noShare = $('#fontsNoShare');
-  if (!invoke) {
+  if (!invoke && !androidFonts) {
     noShare.hidden = false;
     noShare.textContent = 'หน้านี้ใช้ได้ในแอป IngUn Office ที่ติดตั้งในคอมพิวเตอร์ บนเว็บให้นำเข้าแบบอักษรในโปรแกรม IngUn Kean โดยตรง';
     $('#fontDrop').hidden = true;
@@ -280,7 +302,7 @@ async function renderFonts() {
   await refreshFonts();
   if (!sharedFonts) {
     noShare.hidden = false;
-    noShare.textContent = 'บนมือถือ แต่ละโปรแกรมเก็บแบบอักษรแยกกัน ให้นำเข้าในโปรแกรม IngUn Kean ที่เมนู แบบอักษร ▸ นำเข้า (เลือกได้หลายไฟล์)';
+    noShare.textContent = 'เครื่องนี้ใช้แบบอักษรร่วมกันไม่ได้ ให้นำเข้าในแต่ละโปรแกรมด้วยปุ่ม ＋Aa ข้างช่องชื่อแบบอักษร (เลือกได้หลายไฟล์)';
     $('#fontDrop').hidden = true;
     $('#btnOpenFontFolder').hidden = true;
     list.innerHTML = '';
@@ -316,7 +338,7 @@ async function renderFonts() {
   list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     const file = b.dataset.del;
     try {
-      await invoke('office_fonts_remove', { file });
+      await fontCall('office_fonts_remove', { file });
       const rec = faces.get(file);
       if (rec?.face) document.fonts.delete(rec.face);
       faces.delete(file);
@@ -327,7 +349,7 @@ async function renderFonts() {
 }
 
 async function importFonts(files) {
-  if (!invoke) return;
+  if (!invoke && !androidFonts) return;
   const log = $('#importLog');
   log.hidden = false;
   log.innerHTML = '';
@@ -341,7 +363,7 @@ async function importFonts(files) {
       const buf = await file.arrayBuffer();
       if (!isFontBuf(buf)) throw new Error('ไม่ใช่ไฟล์แบบอักษร');
       const info = readFontInfo(buf, file.name);
-      const stored = await invoke('office_fonts_add', { name: file.name, dataB64: bufToB64(buf) });
+      const stored = await fontCall('office_fonts_add', { name: file.name, dataB64: bufToB64(buf) });
       row.className = 'ok';
       row.textContent = `✓ ${info.family} ${variantName(info)} (${stored})`;
       ok++;

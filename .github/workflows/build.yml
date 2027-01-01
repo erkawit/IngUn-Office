@@ -167,6 +167,9 @@ jobs:
           { grep -m1 '^package ' "$act"; cat ../../android/MainActivity.body.kt; } > "$act.new"
           mv "$act.new" "$act"
           cat "$act"
+          # Fonts shared by IngUn Office with Kean, Kid and Kui (crates/android/IngUnFonts.kt).
+          { grep -m1 '^package ' "$act"; cat ../../android/IngUnFonts.kt; } > "$(dirname "$act")/IngUnFonts.kt"
+          python3 ../../android/patch_manifest.py gen/android/app/src/main/AndroidManifest.xml "${{ matrix.app.id }}"
           cargo tauri android build --apk --target aarch64 --ci
 
       - name: Sign the APK for testing
