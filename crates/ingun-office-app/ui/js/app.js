@@ -115,7 +115,7 @@ $('#reportForm').addEventListener('submit', async (ev) => {
   const serverUrl = $('#serverUrl').value.trim();
   const payload = {
     app: $('#repApp').value,
-    version: '0.1.2',
+    version: '0.1.3',
     category: $('#repCat').value,
     author_name: $('#repName').value.trim(),
     contact_email: $('#repEmail').value.trim() || null,

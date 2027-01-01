@@ -888,7 +888,10 @@ $('#btnInsertMergeField').addEventListener('click', () => document.execCommand('
 $('#btnMailMerge').addEventListener('click', () => $('#csvMergeInput').click());
 $('#csvMergeInput').addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
+  e.target.value = '';
   if (!f) return;
+  // The picker shows every file (Android hides .csv with a filter), so check here.
+  if (!/\.(csv|txt)$/i.test(f.name)) return showToast('เลือกไฟล์ .csv สำหรับผสานจดหมาย');
   const text = await f.text();
   const lines = text.split(/\r?\n/).filter(Boolean);
   if (lines.length < 2) return showToast('ไฟล์ CSV ต้องมีอย่างน้อย 1 แถวหัวข้อ และ 1 แถวข้อมูล');
