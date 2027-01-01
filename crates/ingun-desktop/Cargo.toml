@@ -1,0 +1,33 @@
+[package]
+name = "ingun-desktop"
+description = "Save dialogs, printing to PDF and the computer's fonts for the IngUn apps on Windows, macOS and Linux"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# Native save dialogs (the library behind Tauri's own dialog plugin).
+rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-controls-v6"] }
+# Reads the names of the fonts installed on the computer, from the font files on disk.
+fontdb = "0.24"
+
+# Each platform's own webview prints the page to a PDF file, with the same versions
+# that Tauri already builds.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_38"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSURL", "NSDictionary", "NSGeometry", "NSObject"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSPrintInfo", "NSPrintOperation", "NSView", "NSResponder", "NSWindow", "objc2-core-foundation"] }
+objc2-web-kit = { version = "0.3.2", features = ["WKWebView", "objc2-app-kit"] }

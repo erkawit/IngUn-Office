@@ -309,8 +309,17 @@ function renderSlideInto(container, slide, interactive) {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         if ($('#chkAutoSave').checked) saveRecent(deck);
-        // On a touch screen, a tap on the selected box (no drag) starts typing in it.
-        if (!moved && !isResize && ev.pointerType === 'touch') node.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        // As in PowerPoint, a click (or tap) on the selected box without dragging starts
+        // typing in it, with the cursor where it was clicked.
+        if (!moved && !isResize && !el.image_url) {
+          node.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          const at = document.caretRangeFromPoint?.(ev.clientX, ev.clientY);
+          if (at && node.contains(at.startContainer)) {
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(at);
+          }
+        }
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -318,6 +327,7 @@ function renderSlideInto(container, slide, interactive) {
     });
 
     node.addEventListener('dblclick', () => {
+      if (node.isContentEditable) return; // already typing in it
       const el = slide.elements.find((x) => x.id === node.dataset.id);
       if (!el || el.image_url) return;
       pushUndo();
@@ -420,19 +430,38 @@ async function savePptx(toDisk = false) {
   $('#deckStatus').textContent = 'บันทึกแล้ว';
 }
 
-async function exportPdf() {
+// ---- Print and Export PDF (ingun-print.js) ------------------------------------
+// One slide per page, at the slide's own size (16:9), drawn as it shows at 100%.
+function printJob() {
   deck.title = $('#deckTitle').value.trim() || 'Presentation1';
-  if (!invoke) return window.print();
-  const b64 = await invoke('kui_export_pdf', { deck });
-  downloadBase64(b64, `${deck.title}.pdf`, 'application/pdf');
-  showToast('ส่งออก PDF สำเร็จ');
+  return {
+    title: deck.title,
+    page: { width: '860px', height: '483.75px', margin: '0' },
+    build() {
+      if (!deck.slides.length) { showToast('ยังไม่มีสไลด์ให้พิมพ์'); return null; }
+      const box = document.createElement('div');
+      deck.slides.forEach((slide) => {
+        const page = document.createElement('div');
+        page.className = 'slide-canvas ip-page';
+        page.style.cssText = 'width:860px;height:482.75px;aspect-ratio:auto;border-radius:0;';
+        renderSlideInto(page, slide, false);
+        box.appendChild(page);
+      });
+      return box;
+    },
+  };
+}
+
+async function exportPdf() {
+  try {
+    const out = await IngUnPrint.exportPdf(printJob());
+    if (out === 'print') showToast('เลือก “บันทึกเป็น PDF” ในหน้าพิมพ์ แล้วเลือกที่บันทึก');
+    else if (out) showToast(`บันทึก PDF แล้วที่ ${out}`);
+  } catch (e) { showToast(`ส่งออก PDF ไม่สำเร็จ: ${e}`); }
 }
 
 async function printDeck() {
-  deck.title = $('#deckTitle').value.trim() || 'Presentation1';
-  if (!invoke) return window.print();
-  const msg = await invoke('kui_print_pdf', { deck });
-  showToast(msg + ' — กด Cmd+P ใน Preview เพื่อพิมพ์ได้ทันที');
+  try { await IngUnPrint.print(printJob()); } catch (e) { showToast(`พิมพ์ไม่สำเร็จ: ${e}`); }
 }
 
 async function saveEditedPdf() {

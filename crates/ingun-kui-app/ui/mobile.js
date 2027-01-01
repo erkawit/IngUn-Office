@@ -29,6 +29,18 @@
     const area = document.getElementById('canvasArea');
     if (!pages || !area) return;
     const z = currentZoom();
+    // As in Microsoft Word, zoomed out far enough the pages sit side by side, as many
+    // to a row as the window holds, instead of one narrow column.
+    const sheets = pages.querySelectorAll(':scope > .doc-page');
+    let perRow = 1;
+    if (sheets.length > 1) {
+      const pw = sheets[0].offsetWidth;
+      const gap = 20, pad = 48; // .pages-container gap and side padding
+      perRow = Math.max(1, Math.min(sheets.length, Math.floor((area.clientWidth / z - pad + gap) / (pw + gap))));
+      const width = perRow > 1 ? `${perRow * pw + (perRow - 1) * gap + pad}px` : '';
+      if (pages.style.width !== width) pages.style.width = width;
+    } else if (pages.style.width) pages.style.width = '';
+    pages.classList.toggle('multi-page', perRow > 1);
     const w = pages.offsetWidth;
     const h = pages.offsetHeight;
     const shown = w * z;

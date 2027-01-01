@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 ingun-thai = { path = "../../ingun-thai" }
 ingun-core = { path = "../../ingun-core" }
+# Save dialog, print to PDF and the computer's fonts (desktop; errors on phones).
+ingun-desktop = { path = "../../ingun-desktop" }
 ingun-kid-engine = { path = "../../ingun-kid-engine" }
 tauri = { version = "2", features = [] }
 serde.workspace = true

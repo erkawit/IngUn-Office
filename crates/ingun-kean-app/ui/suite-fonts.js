@@ -7,6 +7,7 @@
 // with the right letter widths. On Android IngUn Office keeps the fonts and lends them,
 // read-only, to the three apps (crates/android/IngUnFonts.kt, window.IngUnAndroidFonts).
 // The web has no shared fonts; there each app keeps its own imported fonts.
+// On Windows, macOS and Linux the pickers also list every font installed on the computer.
 (function () {
   const invoke = window.__TAURI__?.core?.invoke;
   const android = window.IngUnAndroidFonts;
@@ -105,5 +106,32 @@
     if (fonts.length && window.ThaiLayout) ThaiLayout.schedule(80);
     return fonts;
   }
-  window.IngUnSharedFonts = { ready: load(), families, fonts, readFontInfo };
+  // On a computer every font installed in Windows, macOS or Linux can be used straight
+  // away, as in Microsoft Office: the webview draws them itself, so the pickers only
+  // need their names (crates/ingun-desktop reads them from the font files on disk).
+  const PICKERS = 'select#fontFamily, select#cellFont, select#elFont, select[data-font-picker]';
+  const systemFamilies = [];
+  async function loadSystem() {
+    if (!invoke || android) return systemFamilies;
+    let names = [];
+    try { names = await invoke('office_system_fonts'); } catch { return systemFamilies; }
+    if (!Array.isArray(names) || !names.length) return systemFamilies;
+    systemFamilies.push(...names);
+    document.querySelectorAll(PICKERS).forEach((sel) => {
+      const have = new Set([...sel.options].map((o) => o.value.toLowerCase()));
+      const group = document.createElement('optgroup');
+      group.label = 'แบบอักษรในเครื่อง';
+      for (const n of names) {
+        if (have.has(n.toLowerCase())) continue;
+        const o = document.createElement('option');
+        o.value = n;
+        o.textContent = n;
+        group.appendChild(o);
+      }
+      if (group.children.length) sel.appendChild(group);
+    });
+    return systemFamilies;
+  }
+
+  window.IngUnSharedFonts = { ready: load(), system: loadSystem(), systemFamilies, families, fonts, readFontInfo };
 })();

@@ -22,7 +22,9 @@
 // spacing the run already has (Word's w:spacing), so a line never grows past the slack
 // that was measured and the browser keeps every line break where it was. The wrapping
 // is display-only:
-//   * the paragraph with the caret is never decorated, so typing works on plain text;
+//   * the paragraph with the caret keeps its layout: clicking into text moves nothing,
+//     and after typing the paragraph is laid out again once the typing pauses, with the
+//     caret put back where it was;
 //   * `ThaiLayout.clear()` removes every wrapper before saving or reading the document;
 //   * if a wrapper would change where lines break, the paragraph is left as it was.
 // It runs the same way in every webview (macOS, Windows, Linux, Android) and browser.
@@ -286,7 +288,6 @@
   }
 
   function decorate(p) {
-    if (containsCaret(p)) return;
     const lines = measureLines(p);
     if (lines.length < 1) return;
     const distributeLast = p.dataset.jc === 'distribute';
@@ -368,14 +369,29 @@
   const ThaiLayout = {
     /** Re-lays out every Thai-distributed paragraph (except the one being edited). */
     refresh(root = document) {
-      if (busy()) { ThaiLayout.schedule(700); return; }
-      // Word boundaries for line breaking, in every paragraph (not while an input method
-      // is composing a character).
-      if (!composing) root.querySelectorAll(HINT_SELECTOR).forEach((p) => { if (!containsCaret(p)) hint(p); });
+      if (busy() || composing) { ThaiLayout.schedule(700); return; }
+      // Word boundaries for line breaking, in every paragraph (hint keeps the caret).
+      root.querySelectorAll(HINT_SELECTOR).forEach((p) => hint(p));
+      // The paragraph with the caret is laid out like the others, as in Word: clicking
+      // into text never changes how it looks. Its caret is put back afterwards.
+      const sel = window.getSelection();
+      let caretP = null;
+      if (sel && sel.rangeCount) {
+        const n = sel.anchorNode;
+        const el = n && (n.nodeType === 1 ? n : n.parentElement);
+        caretP = el && el.closest ? el.closest(SELECTOR) : null;
+      }
+      const offs = caretP ? caretOffset(caretP) : null;
       const ps = root.querySelectorAll(SELECTOR);
       // Undo first, measure all, then apply: one paragraph's change never affects another.
-      ps.forEach((p) => { if (!containsCaret(p)) unwrap(p); });
+      ps.forEach((p) => unwrap(p));
+      // Wrappers left in a paragraph that is no longer distributed (alignment changed).
+      root.querySelectorAll(`.doc-page-inner span.${WRAP_CLASS}`).forEach((sp) => {
+        const p = sp.closest(HINT_SELECTOR);
+        if (p && !p.matches(SELECTOR)) unwrap(p);
+      });
       ps.forEach((p) => decorate(p));
+      if (caretP && offs && caretP.isConnected) restoreCaret(caretP, offs);
     },
     schedule(delay = 250) {
       clearTimeout(timer);
@@ -397,19 +413,9 @@
       // alignment and every line is filled over all its characters, as Word does,
       // instead of the browser's justify which only widens the few spaces.
       document.documentElement.classList.add('tdj-on');
-      const releaseCaretParagraph = () => {
-        const sel = window.getSelection();
-        if (!sel || !sel.isCollapsed) return; // selecting: leave the letters where they are
-        const n = sel.anchorNode;
-        const el = n && (n.nodeType === 1 ? n : n.parentElement);
-        const p = el && el.closest && el.closest(SELECTOR);
-        if (p) ThaiLayout.release(p);
-      };
-      document.addEventListener('selectionchange', () => {
-        if (touching > 0) releaseAfterTouch = true;
-        else releaseCaretParagraph();
-        ThaiLayout.schedule(selecting() ? 1500 : 600);
-      });
+      // Clicking or moving the caret changes nothing on the page (the paragraph keeps
+      // its layout while you type in it); only typing lays the paragraph out again,
+      // once you pause.
       document.addEventListener('touchstart', (e) => {
         touching = e.touches.length;
         clearTimeout(touchEndTimer);
@@ -419,13 +425,11 @@
         if (touching) return;
         clearTimeout(touchEndTimer);
         // Android shows its selection handles a moment after the finger lifts.
-        touchEndTimer = setTimeout(() => {
-          if (releaseAfterTouch) { releaseAfterTouch = false; releaseCaretParagraph(); }
-        }, 350);
+        touchEndTimer = setTimeout(() => { releaseAfterTouch = false; }, 350);
       };
       document.addEventListener('touchend', touchEnd, { passive: true, capture: true });
       document.addEventListener('touchcancel', touchEnd, { passive: true, capture: true });
-      document.addEventListener('input', () => ThaiLayout.schedule(700));
+      document.addEventListener('input', () => ThaiLayout.schedule(450));
       document.addEventListener('compositionstart', () => { composing = true; });
       document.addEventListener('compositionend', () => { composing = false; ThaiLayout.schedule(400); });
       window.addEventListener('resize', () => ThaiLayout.schedule(200));

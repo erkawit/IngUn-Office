@@ -10,6 +10,9 @@ pub fn run() {
     }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            ingun_desktop::commands::office_save_dialog,
+            ingun_desktop::commands::office_print_to_pdf,
+            ingun_desktop::commands::office_system_fonts,
             commands::suite_fonts_list,
             commands::suite_font_read,
             commands::get_app_info,
