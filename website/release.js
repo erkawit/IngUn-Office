@@ -15,7 +15,7 @@ window.INGUN_RELEASE = {
   downloadBase: 'https://github.com/erkawit/IngUn-Office/releases/latest/download/',
   files: {
     windows: { kind: 'ตัวติดตั้ง .exe', name: (a) => `IngUn-${cap(a)}-Windows-x64-Setup.exe` },
-    mac: { kind: 'แอป .zip', name: (a) => `IngUn-${cap(a)}-macOS-universal.zip` },
+    mac: { kind: 'ตัวติดตั้ง .dmg', name: (a) => `IngUn-${cap(a)}-macOS-universal.dmg`, alt: { label: '.zip', name: (a) => `IngUn-${cap(a)}-macOS-universal.zip` } },
     linux: { kind: 'AppImage', name: (a) => `IngUn-${cap(a)}-Linux-x86_64.AppImage`, alt: { label: '.deb', name: (a) => `IngUn-${cap(a)}-Linux-amd64.deb` } },
     android: { kind: 'APK (arm64)', name: (a) => `IngUn-${cap(a)}-Android-arm64.apk` }
   }
