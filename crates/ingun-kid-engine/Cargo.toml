@@ -1,6 +1,6 @@
 [package]
 name = "ingun-kid-engine"
-description = "Excel-compatible formula parser, dependency evaluator, and 55+ functions including Thai BAHTTEXT for IngUn Kid"
+description = "Excel-compatible formula engine for IngUn Kid: Excel grammar, errors, dates and 170+ functions including Thai BAHTTEXT"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -8,3 +8,4 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

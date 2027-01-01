@@ -5,7 +5,7 @@ use ingun_core::models::{KidSheet, KidWorkbook, LegacyInspectResult};
 use ingun_core::pdf_export::export_kid_to_pdf;
 use ingun_core::suite::SUITE_VERSION;
 use ingun_core::xlsx::{export_sheet_to_sql, import_sql_to_workbook, read_xlsx, write_xlsx};
-use ingun_kid_engine::{recalculate_sheet, supported_function_names};
+use ingun_kid_engine::{recalculate_sheet, recalculate_workbook_formatted, supported_function_names};
 use ingun_thai::{segment_tokens, ThaiDictionary, Token, ORST_REFERENCE_URL};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -28,6 +28,25 @@ pub fn get_app_info() -> Value {
 #[tauri::command]
 pub fn kid_recalculate(cells: BTreeMap<String, String>) -> BTreeMap<String, String> {
     recalculate_sheet(&cells)
+}
+
+#[derive(serde::Deserialize)]
+pub struct BookSheet {
+    pub name: String,
+    /// Address → what was typed (formulas start with `=`).
+    pub cells: BTreeMap<String, String>,
+    /// Address → number format, where the cell has one.
+    #[serde(default)]
+    pub formats: BTreeMap<String, String>,
+}
+
+/// Works out every sheet of the workbook (formulas may refer to other sheets) and
+/// answers what each cell shows, in its number format.
+#[tauri::command]
+pub fn kid_recalculate_book(sheets: Vec<BookSheet>) -> Vec<BTreeMap<String, String>> {
+    let cells: Vec<(String, BTreeMap<String, String>)> = sheets.iter().map(|s| (s.name.clone(), s.cells.clone())).collect();
+    let formats: Vec<BTreeMap<String, String>> = sheets.into_iter().map(|s| s.formats).collect();
+    recalculate_workbook_formatted(&cells, &formats)
 }
 
 #[tauri::command]

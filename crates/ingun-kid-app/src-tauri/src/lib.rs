@@ -19,6 +19,7 @@ pub fn run() {
             commands::suite_font_read,
             commands::get_app_info,
             commands::kid_recalculate,
+            commands::kid_recalculate_book,
             commands::kid_list_functions,
             commands::kid_export_xlsx,
             commands::kid_import_xlsx,
