@@ -221,7 +221,6 @@ $$('.rectab').forEach((b) =>
 $('#startOpenFileBtn').addEventListener('click', () => $('#fileInput').click());
 $('#startSignInBtn').addEventListener('click', () => $('#accountModal').hidden = false);
 $('#startBtnAccount').addEventListener('click', () => $('#accountModal').hidden = false);
-$('#startBtnSarabun').addEventListener('click', () => showSarabunGuide());
 $('#startBtnShortcuts').addEventListener('click', () => showShortcutsGuide());
 $('#btnBackHome').addEventListener('click', goHome);
 $('#btnFileHome').addEventListener('click', goHome);
@@ -518,11 +517,8 @@ function collectDoc() {
 // Word files use TH Sarabun; without it on this device, lines break in other places
 // than in Word (the font is narrower than the fallback). Tell the user once per file.
 function warnIfThaiFontMissing() {
-  const used = new Set($$('.doc-page-inner [style*="font-family"], .doc-page-inner').map((el) => (getComputedStyle(el).fontFamily || '').split(',')[0].replace(/["']/g, '').trim()));
-  const missing = [...used].filter((f) => /sarabun/i.test(f) && !ThaiLayout.fontAvailable(f));
-  if (missing.length) {
-    showToast(`เครื่องนี้ไม่มีฟอนต์ ${missing[0]} การตัดบรรทัดบนจอจึงอาจต่างจาก Word (ไฟล์ที่บันทึกยังใช้ฟอนต์เดิม)`);
-  }
+  // office-tools.js lists every font of the document that this device lacks.
+  if (window.KeanOfficeTools) KeanOfficeTools.checkDocumentFonts();
 }
 
 async function handleOpenFile(file) {
@@ -991,7 +987,7 @@ function setViewMode(mode) {
 ['#btnViewWeb', '#sbWeb'].forEach((id) => $(id).addEventListener('click', () => setViewMode('web')));
 
 function setZoom(v) {
-  zoomPct = Math.max(50, Math.min(170, Number(v) || 100));
+  zoomPct = Math.max(25, Math.min(170, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;
@@ -1004,23 +1000,14 @@ $('#btnZoom100').addEventListener('click', () => setZoom(100));
 $('#btnZoomFit').addEventListener('click', () => setZoom(85));
 
 // Guides & Search
-function showSarabunGuide() {
-  $('#guideTitle').textContent = '📘 ระเบียบสำนักนายกรัฐมนตรี ว่าด้วยงานสารบรรณ';
-  $('#guideBody').innerHTML = `<div class="guide-box"><ul><li><b>ฟอนต์:</b> TH SarabunPSK หรือ TH SarabunIT๙</li><li><b>ขนาด:</b> 16 pt (เนื้อหา) • 17 pt (แบบฟอร์มศาลบางประเภท) • 29 pt หนา (“บันทึกข้อความ”)</li><li><b>ระยะขอบ A4:</b> ซ้าย 3.0 ซม. • ขวา 2.0 ซม. • บน 2.5 ซม. • ล่าง 2.0 ซม.</li><li><b>ตราครุฑ:</b> หนังสือภายนอก 3.0 ซม. • บันทึกข้อความ 1.5 ซม.</li><li><b>เลขหน้า:</b> กึ่งกลางบนตั้งแต่หน้า 2 รูปแบบ <code>- 2 -</code></li></ul></div>`;
-  $('#guideModal').hidden = false;
-}
 function showShortcutsGuide() {
   $('#guideTitle').textContent = '⌨️ คีย์ลัด Microsoft Word ใน IngUn Kean';
   $('#guideBody').innerHTML = `<div class="guide-box"><ul><li><b>Cmd/Ctrl + S:</b> บันทึก .docx</li><li><b>Cmd/Ctrl + P:</b> พิมพ์เอกสาร (เปิดหน้าต่างพิมพ์จริง)</li><li><b>Cmd/Ctrl + F:</b> ค้นหาและแทนที่</li><li><b>Cmd/Ctrl + B / I / U:</b> หนา / เอียง / ขีดเส้นใต้</li><li><b>Cmd/Ctrl + Z / Y:</b> เลิกทำ / ทำซ้ำ</li><li><b>Cmd/Ctrl + N:</b> เอกสารเปล่าใหม่</li></ul></div>`;
   $('#guideModal').hidden = false;
 }
-['#btnSarabunGuide', '#btnHelpSarabun'].forEach((id) => $(id).addEventListener('click', showSarabunGuide));
 $('#btnHelpShortcuts').addEventListener('click', showShortcutsGuide);
-['#btnFontGuide', '#btnHelpFonts'].forEach((id) => $(id).addEventListener('click', () => {
-  $('#guideTitle').textContent = '🔤 ฟอนต์ราชการไทย (แหล่งทางการ .go.th / .ac.th)';
-  $('#guideBody').innerHTML = `<div class="guide-box">ใช้ฟอนต์ <code>TH SarabunIT๙</code>, <code>TH SarabunPSK</code> ที่ติดตั้งในเครื่องโดยตรง (ไม่ดาวน์โหลดจากเว็บภายนอกอัตโนมัติ)</div>`;
-  $('#guideModal').hidden = false;
-}));
+// The font buttons open the font manager (office-tools.js).
+
 
 // Tell Me command palette
 const COMMANDS = [
@@ -1035,7 +1022,10 @@ const COMMANDS = [
   ['ผสานจดหมาย CSV', () => $('#csvMergeInput').click()],
   ['เพิ่มข้อคิดเห็น', () => $('#btnAddCommentReview').click()],
   ['แสดง/ซ่อนไม้บรรทัดแนวตั้ง', () => { $('#chkVRuler').checked = !$('#chkVRuler').checked; $('#chkVRuler').dispatchEvent(new Event('change')); }],
-  ['ระเบียบงานสารบรรณ', showSarabunGuide],
+  ['นำเข้าแบบอักษร', () => $('#fontImportInput').click()],
+  ['แบบอักษรในเอกสาร', () => KeanOfficeTools.openFontManager()],
+  ['ระยะห่างตัวอักษร (บีบ/ขยาย)', () => $('#btnCharSpacing').click()],
+  ['ย่อหน้าราชการ', () => KeanOfficeTools.applyGovParagraph()],
   ['กลับหน้าแรก (Home)', goHome],
 ];
 $('#tellMeInput').addEventListener('input', (e) => {

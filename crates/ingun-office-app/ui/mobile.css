@@ -7,7 +7,20 @@ html { -webkit-text-size-adjust: 100%; }
 body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .start-screen, .office-shell, .excel-shell, .ppt-shell, .updater-shell { height: 100vh; height: 100dvh; }
 
+/* Ribbon folded by a double click on a tab, as in Microsoft Office. */
+.ribbon-tabs { position: relative; }
+.ribbon-pin {
+  margin-left: auto; align-self: center; flex: 0 0 auto;
+  border: 0; background: transparent; color: inherit; opacity: .7;
+  font-size: 16px; line-height: 1; padding: 4px 10px; cursor: pointer; border-radius: 4px;
+}
+.ribbon-pin:hover { opacity: 1; background: rgba(0,0,0,.06); }
+html.ribbon-folded:not(.ribbon-peek) .ribbon-body { display: none !important; }
+html.ribbon-folded:not(.ribbon-peek) .rtab.active { box-shadow: none; }
+html.ribbon-folded.ribbon-peek .ribbon-body { box-shadow: 0 6px 14px rgba(0,0,0,.14); position: relative; z-index: 40; }
+
 @media (max-width: 760px) {
+  .ribbon-pin { position: sticky; right: 0; box-shadow: -8px 0 8px -6px rgba(0,0,0,.25); }
   /* ---------- Start screen (Kean, Kid, Kui) ---------- */
   .start-screen { flex-direction: column; }
   .start-sidebar {

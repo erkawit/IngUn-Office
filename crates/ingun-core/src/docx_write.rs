@@ -1756,6 +1756,38 @@ mod tests {
         zip.finish().unwrap().into_inner()
     }
 
+    /// Word 2003-style text box: a VML `v:shape` placed with `position:absolute` whose
+    /// `v:textbox` holds several paragraphs. They must stay together in one box at the
+    /// shape's position, not become one box per line stacked at the same spot.
+    #[test]
+    fn vml_textbox_is_one_box_at_its_position() {
+        let doc = format!(
+            r##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="{w}" xmlns:r="{r}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body><w:p><w:r><w:pict><v:shape id="box1" type="#_x0000_t202" style="position:absolute;margin-left:128.25pt;margin-top:1.25pt;width:370.1pt;height:174.05pt;z-index:-251622912" stroked="f"><v:textbox><w:txbxContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>หนึ่ง</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>สอง</w:t></w:r></w:p><w:p><w:r><w:t>สาม</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"##,
+            w = NS_W,
+            r = NS_R,
+        );
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let o = SimpleFileOptions::default();
+        for (name, body) in [
+            ("[Content_Types].xml", r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#.to_string()),
+            ("_rels/.rels", r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#.to_string()),
+            ("word/document.xml", doc),
+        ] {
+            zip.start_file(name, o).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        let d = read_docx(&bytes).unwrap();
+        let boxes: Vec<_> = d.paragraphs.iter().flat_map(|p| p.floating_boxes.iter()).collect();
+        assert_eq!(boxes.len(), 1, "one box, not one per line");
+        let b = boxes[0];
+        assert_eq!(b.paragraphs.len(), 3);
+        assert!((b.offset_x_px - 171.0).abs() < 0.5, "x {}", b.offset_x_px);
+        assert!((b.width_px - 493.5).abs() < 0.5, "w {}", b.width_px);
+        assert!(b.behind_doc && !b.has_border);
+    }
+
     fn opened(original: &[u8]) -> KeanDocument {
         let mut d = read_docx(original).unwrap();
         d.source_docx_b64 = Some(B64.encode(original));
