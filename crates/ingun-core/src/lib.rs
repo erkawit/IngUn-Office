@@ -1,5 +1,6 @@
 pub mod docx;
 pub mod docx_write;
+pub mod fonts;
 pub mod formats;
 pub mod legacy;
 pub mod models;

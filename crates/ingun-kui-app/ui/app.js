@@ -541,7 +541,7 @@ $('#chkRulers').addEventListener('change', (e) => {
 $('#chkGuides').addEventListener('change', (e) => $('#slideCanvas').classList.toggle('show-guides', e.target.checked));
 
 function setZoom(v) {
-  zoomPct = Math.max(25, Math.min(150, Number(v) || 100));
+  zoomPct = Math.max(25, Math.min(200, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;

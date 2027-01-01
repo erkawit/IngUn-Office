@@ -20,14 +20,28 @@
     return parseFloat(getComputedStyle(root).getPropertyValue('--zoom')) || 1;
   }
 
-  // Kean scales its pages with a transform, which leaves the unscaled height
-  // behind; pull the space below back up so there is no long empty scroll.
+  // Kean scales its pages with a transform from their top-left corner. The page is
+  // centred while it fits the window, starts at the left edge once it is wider (so
+  // both edges can be scrolled to), and the space the transform leaves below or to
+  // the right is taken back, so the scroll area is exactly the zoomed pages.
   function fixPagesSpace() {
     const pages = document.getElementById('pagesContainer');
-    if (!pages) return;
-    pages.style.marginBottom = phone.matches
-      ? `${-Math.round(pages.offsetHeight * (1 - currentZoom()))}px`
-      : '';
+    const area = document.getElementById('canvasArea');
+    if (!pages || !area) return;
+    const z = currentZoom();
+    const w = pages.offsetWidth;
+    const h = pages.offsetHeight;
+    const shown = w * z;
+    const room = area.clientWidth;
+    const left = Math.max(0, Math.round((room - shown) / 2));
+    pages.style.marginLeft = `${left}px`;
+    pages.style.marginRight = '0';
+    pages.style.marginBottom = `${Math.round(h * z - h)}px`;
+    // Only scroll sideways when the zoomed page is really wider than the window.
+    const wide = shown > room + 1;
+    area.style.overflowX = wide ? 'auto' : 'hidden';
+    if (!wide) area.scrollLeft = 0;
+    if (typeof syncVerticalRuler === 'function') syncVerticalRuler();
   }
 
   function fitPercent() {
@@ -95,19 +109,58 @@
       pending = null;
     };
 
+    // Kean only moves a transform when zooming, so it follows the fingers live. Kid and
+    // Kui draw the sheet or slide again at each zoom, which would remove the element
+    // under the fingers and stop the gesture; there the content is stretched with a
+    // transform while the fingers move, and drawn at the new zoom when they lift.
+    const live = !!document.getElementById('pagesContainer');
+    let preview = null;
+    const startPreview = (at) => {
+      preview = [...area.children].filter((c) => c.offsetParent !== null).map((c) => {
+        const r = c.getBoundingClientRect();
+        c.style.transformOrigin = `${at.x - r.left}px ${at.y - r.top}px`;
+        c.style.willChange = 'transform';
+        return c;
+      });
+    };
+    const showPreview = (k) => preview && preview.forEach((c) => { c.style.transform = `scale(${k})`; });
+    const endPreview = () => {
+      if (!preview) return;
+      preview.forEach((c) => { c.style.transform = ''; c.style.transformOrigin = ''; c.style.willChange = ''; });
+      preview = null;
+    };
+
     area.addEventListener('touchstart', (e) => {
       if (e.touches.length !== 2) return;
-      pinch = { gap: gap(e.touches) || 1, zoom: currentZoom() * 100 };
+      const at = mid(e.touches);
+      pinch = { gap: gap(e.touches) || 1, zoom: currentZoom() * 100, at, pct: currentZoom() * 100 };
       userZoomed = true;
+      root.classList.add('pinching');
+      if (!live) startPreview(at);
       e.preventDefault();
     }, { passive: false });
     area.addEventListener('touchmove', (e) => {
       if (!pinch || e.touches.length !== 2) return;
       e.preventDefault();
-      pending = { pct: pinch.zoom * (gap(e.touches) / pinch.gap), at: mid(e.touches) };
-      if (!raf) raf = requestAnimationFrame(flush);
+      const pct = Math.max(20, Math.min(300, pinch.zoom * (gap(e.touches) / pinch.gap)));
+      pinch.pct = pct;
+      if (live) {
+        pending = { pct, at: mid(e.touches) };
+        if (!raf) raf = requestAnimationFrame(flush);
+      } else {
+        showPreview(pct / pinch.zoom);
+      }
     }, { passive: false });
-    const endPinch = (e) => { if (pinch && e.touches.length < 2) pinch = null; };
+    const endPinch = (e) => {
+      if (!pinch || e.touches.length >= 2) return;
+      const done = pinch;
+      pinch = null;
+      root.classList.remove('pinching');
+      if (!live) {
+        endPreview();
+        zoomAround(done.pct, done.at);
+      }
+    };
     area.addEventListener('touchend', endPinch);
     area.addEventListener('touchcancel', endPinch);
 

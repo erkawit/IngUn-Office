@@ -330,7 +330,8 @@ function getActiveFirstLineCm() {
 
 function bindRulerDragHandles() {
   $$('[data-rdrag]').forEach((handle) => {
-    handle.addEventListener('mousedown', (ev) => {
+    handle.style.touchAction = 'none';
+    handle.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       const kind = handle.dataset.rdrag;
@@ -379,8 +380,9 @@ function bindRulerDragHandles() {
       };
 
       const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
         guideV.hidden = true;
         guideH.hidden = true;
         if (kind !== 'firstline') {
@@ -391,8 +393,9 @@ function bindRulerDragHandles() {
           showToast('ปรับระยะย่อหน้าบรรทัดแรกตามไม้บรรทัดแล้ว');
         }
       };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     });
   });
 }
@@ -849,7 +852,7 @@ function addPage() {
   updateStats();
 }
 $('#btnInsertPageNum').addEventListener('click', () => document.execCommand('insertHTML', false, `<p style="text-align:center">- ${$$('.doc-page').length} -</p>`));
-$('#btnInsertTextbox').addEventListener('click', () => document.execCommand('insertHTML', false, `<div style="border:1px solid #323130;padding:8px 10px;margin:4pt 0;">ข้อความในกล่อง...</div>`));
+$('#btnInsertTextbox').addEventListener('click', () => window.KeanTextBoxes?.insert()); // textbox-tools.js
 $('#btnInsertGarudaSlot').addEventListener('click', () => document.execCommand('insertHTML', false, `<p style="text-align:center;border:1px dashed #8a8886;width:110px;margin:0 auto 8pt auto;padding:12px 0;font-size:10pt;color:#605e5c;">[ ตราครุฑ ]</p>`));
 $('#btnInsertLink').addEventListener('click', () => {
   const u = prompt('กรอก URL ที่ต้องการเชื่อมโยง:', 'https://');
@@ -1180,7 +1183,7 @@ const EXTRA_TIPS = {
   btnInsertPage: ['เพิ่มหน้ากระดาษ A4', '', 'เพิ่มแผ่นกระดาษ A4 หน้าถัดไปพร้อมเลขหน้า'],
   btnInsertPageBreak: ['แทรกตัวแบ่งหน้า', '', 'ขึ้นหน้ากระดาษ A4 แผ่นใหม่ทันที'],
   btnInsertPageNum: ['แทรกเลขหน้าแบบราชการ', '', 'แทรกเลขหน้ารูปแบบ - 2 - กึ่งกลางตามระเบียบงานสารบรรณ'],
-  btnInsertTextbox: ['แทรกกล่องข้อความ', '', 'สร้างกรอบข้อความสำหรับจัดวางแยกส่วน'],
+  btnInsertTextbox: ['แทรกกล่องข้อความ', '', 'กล่องข้อความแบบ Word วางได้อิสระ คลิกกล่องเพื่อย้าย ปรับขนาด เปิดปิดเส้นขอบ หรือลบ'],
   btnInsertGarudaSlot: ['แทรกช่องวางตราครุฑ', '', 'วางกรอบกำหนดตำแหน่งตราครุฑมาตรฐาน 3 ซม. / 1.5 ซม.'],
   btnInsertLink: ['แทรกลิงก์เชื่อมโยง', '⌘K / Ctrl+K', 'ผูก URL เว็บไซต์เข้ากับข้อความที่เลือก'],
   btnInsertComment: ['แทรกข้อคิดเห็น', '', 'เปิดแผงบันทึกข้อคิดเห็นประกอบการตรวจเอกสาร'],

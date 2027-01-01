@@ -92,3 +92,14 @@ pub fn legacy_inspect_base64(
     let bytes = B64.decode(base64_data.trim()).map_err(|e| e.to_string())?;
     Ok(inspect_legacy_binary(&extension, &bytes))
 }
+
+// ---- Fonts imported in IngUn Office (shared folder on this computer) ----
+#[tauri::command]
+pub fn suite_fonts_list() -> Vec<ingun_core::fonts::SharedFont> {
+    ingun_core::fonts::list_fonts()
+}
+
+#[tauri::command]
+pub fn suite_font_read(file: String) -> Result<String, String> {
+    ingun_core::fonts::read_font_b64(&file)
+}

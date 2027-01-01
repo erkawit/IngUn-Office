@@ -1747,7 +1747,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-kean"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1789,14 +1789,14 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid-engine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ingun-kui"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-office"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "ingun-core",
@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-server"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "axum",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-thai"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "icu_segmenter",
  "serde",

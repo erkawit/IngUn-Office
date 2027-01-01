@@ -128,6 +128,13 @@ pub struct KeanFloatingBox {
     pub behind_doc: bool,
     #[serde(default)]
     pub paragraphs: Vec<KeanParagraph>,
+    /// Which text box of the original paragraph this is (0 = its first text box), so an
+    /// edit can be written back into that box. None for lines and for new boxes.
+    #[serde(default)]
+    pub source_box: Option<usize>,
+    /// The editor changed this box (text, position, size, border or layer).
+    #[serde(default)]
+    pub changed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +164,9 @@ pub struct KeanParagraph {
     /// writer can copy Word's original XML for it byte for byte.
     #[serde(default)]
     pub source_unchanged: bool,
+    /// Text boxes of the original paragraph (by `source_box`) that the user deleted.
+    #[serde(default)]
+    pub deleted_boxes: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,6 +310,7 @@ impl Default for KeanDocument {
             page_break_before: false,
             source_index: None,
             source_unchanged: false,
+            deleted_boxes: Vec::new(),
         };
         Self {
             title: "เอกสารใหม่ - IngUn Kean".to_string(),

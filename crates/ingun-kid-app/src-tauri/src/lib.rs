@@ -4,6 +4,8 @@ mod commands;
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            commands::suite_fonts_list,
+            commands::suite_font_read,
             commands::get_app_info,
             commands::kid_recalculate,
             commands::kid_list_functions,

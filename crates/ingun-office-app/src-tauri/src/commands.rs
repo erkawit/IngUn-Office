@@ -212,6 +212,7 @@ pub async fn office_check_updates(server_url: String) -> Result<Value, String> {
         "latest_version": latest,
         "has_update": is_newer(&latest, SUITE_VERSION),
         "notes": rel["name"].as_str().unwrap_or(""),
+        "body": rel["body"].as_str().unwrap_or(""),
         "published_at": rel["published_at"].as_str().unwrap_or(""),
     }))
 }
@@ -270,4 +271,54 @@ pub async fn office_submit_feedback(
         .await
         .map_err(|e| e.to_string())?;
     res.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+// ---- Fonts imported in IngUn Office (shared folder on this computer) ----
+#[tauri::command]
+pub fn suite_fonts_list() -> Vec<ingun_core::fonts::SharedFont> {
+    ingun_core::fonts::list_fonts()
+}
+
+#[tauri::command]
+pub fn suite_font_read(file: String) -> Result<String, String> {
+    ingun_core::fonts::read_font_b64(&file)
+}
+
+#[tauri::command]
+pub fn office_fonts_add(name: String, data_b64: String) -> Result<String, String> {
+    ingun_core::fonts::add_font_b64(&name, &data_b64)
+}
+
+#[tauri::command]
+pub fn office_fonts_remove(file: String) -> Result<(), String> {
+    ingun_core::fonts::remove_font(&file)
+}
+
+/// Whether this device has the shared folder (desktop) and where it is.
+#[tauri::command]
+pub fn office_fonts_place() -> Value {
+    match ingun_core::fonts::shared_fonts_dir() {
+        Some(d) => json!({ "shared": true, "dir": d.to_string_lossy() }),
+        None => json!({ "shared": false }),
+    }
+}
+
+/// Opens one of IngUn's own web pages (manuals, downloads, source) in the browser.
+/// Only these sites are allowed, so a page can never make the app open anything else.
+#[tauri::command]
+pub fn office_open_url(url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 2] = ["https://ingun-office.vercel.app/", "https://github.com/erkawit/IngUn-Office"];
+    let ok = ALLOWED.iter().any(|p| url.starts_with(p)) && !url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '`' || c == '^' || c == '&' && cfg!(target_os = "windows"));
+    if !ok {
+        return Err("เปิดได้เฉพาะหน้าเว็บของ IngUn".into());
+    }
+    platform::open_with_system(std::path::Path::new(&url))
+}
+
+/// Opens the shared font folder in the file manager.
+#[tauri::command]
+pub fn office_fonts_open_folder() -> Result<(), String> {
+    let dir = ingun_core::fonts::shared_fonts_dir().ok_or("อุปกรณ์นี้ไม่มีโฟลเดอร์แบบอักษรกลาง")?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    platform::open_with_system(&dir)
 }

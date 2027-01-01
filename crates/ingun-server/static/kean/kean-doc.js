@@ -67,8 +67,15 @@
     const w = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.includes('\u200B')) n.data = n.data.replace(/\u200B/g, '');
     clone.normalize();
-    clone.removeAttribute('data-sig');
-    clone.querySelectorAll('[data-sig]').forEach((x) => x.removeAttribute('data-sig'));
+    // A paragraph's own fingerprint leaves its text boxes out: they are saved separately,
+    // so moving or editing a box does not rewrite the paragraph around it.
+    if (!clone.classList.contains('doc-float-txbx')) clone.querySelectorAll('.doc-float-txbx').forEach((b) => b.remove());
+    clone.querySelectorAll('.tb-ui').forEach((x) => x.remove());
+    for (const x of [clone, ...clone.querySelectorAll('*')]) {
+      for (const a of ['data-sig', 'data-bsig', 'data-tsig', 'data-tbs']) x.removeAttribute(a);
+      x.classList?.remove('tb-selected', 'tb-host');
+      if (x.getAttribute('class') === '') x.removeAttribute('class');
+    }
     const s = clone.outerHTML;
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {
@@ -81,7 +88,8 @@
   // ---------------------------------------------------------------- helpers
   const PX_TO_PT = 0.75;
   const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'DIV', 'LI', 'BLOCKQUOTE', 'PRE']);
-  const DISPLAY_ONLY = '.doc-float-line, .doc-float-txbx, .doc-watermark, .doc-page-num';
+  // Text boxes are saved on their own (boxesFrom), never as text of the paragraph.
+  const DISPLAY_ONLY = '.doc-float-line, .doc-float-txbx, .doc-watermark, .doc-page-num, .tb-ui';
 
   const round1 = (v) => Math.round(v * 10) / 10;
   const halfPt = (px) => Math.round(px * PX_TO_PT * 2) / 2;
@@ -251,12 +259,83 @@
       indent_right_pt: round1((parseFloat(cs.paddingRight) || 0) * PX_TO_PT),
       first_line_pt: round1((parseFloat(cs.textIndent) || 0) * PX_TO_PT),
       tab_stops: [],
-      floating_boxes: [],
+      floating_boxes: opts.inBox ? [] : boxesFrom(el),
+      deleted_boxes: opts.inBox ? [] : deletedBoxes(el),
       runs,
       page_break_before: el.dataset?.pbb === '1',
       source_index: src != null && src !== '' ? Number(src) : null,
       source_unchanged: src != null && el.dataset.sig === fingerprint(el),
     };
+  }
+
+  // ---------------------------------------------------------------- text boxes
+  // Each box shown from the file carries `data-tb` (its place among the paragraph's text
+  // boxes), `data-w`/`data-h` (its size in the file) and, per line, `data-tp`. A box the
+  // user inserted has `data-new`. Only changed and new boxes are sent with content.
+
+  /** Wraps text typed straight into a box into a line of its own. */
+  function tidyBoxLines(box) {
+    let run = [];
+    const flush = (before) => {
+      if (!run.length) return;
+      if (run.some((n) => n.nodeType === Node.ELEMENT_NODE || n.data.trim())) {
+        const s = document.createElement('span');
+        s.style.display = 'block';
+        box.insertBefore(s, before);
+        run.forEach((n) => s.appendChild(n));
+      }
+      run = [];
+    };
+    for (const n of [...box.childNodes]) {
+      const isLine = n.nodeType === Node.ELEMENT_NODE && (n.dataset.tp != null || ['P', 'DIV'].includes(n.tagName) || (n.tagName === 'SPAN' && n.style.display === 'block'));
+      if (n.nodeType === Node.ELEMENT_NODE && n.matches('.tb-ui')) continue;
+      if (isLine) { flush(n); continue; }
+      if (n.nodeType === Node.TEXT_NODE || n.nodeType === Node.ELEMENT_NODE) run.push(n);
+    }
+    flush(null);
+  }
+
+  function boxParagraphs(box) {
+    tidyBoxLines(box);
+    const lines = [...box.children].filter((c) => !c.matches('.tb-ui'));
+    return lines.map((c, j) => {
+      const p = paragraphFrom(c, `b${j}`, { inBox: true });
+      const tp = c.dataset.tp;
+      p.source_index = tp != null && tp !== '' ? Number(tp) : null;
+      p.source_unchanged = p.source_index != null && c.dataset.tsig === fingerprint(c);
+      return p;
+    });
+  }
+
+  function boxesFrom(host) {
+    if (!host || !host.querySelectorAll) return [];
+    const out = [];
+    host.querySelectorAll(':scope > .doc-float-txbx').forEach((box) => {
+      const isNew = box.dataset.new === '1';
+      if (box.dataset.tb == null && !isNew) return; // shown only (inline text boxes)
+      const changed = isNew || box.dataset.bsig !== fingerprint(box);
+      if (!changed) return; // the file keeps it as it was
+      const resized = isNew || box.dataset.resized === '1';
+      out.push({
+        offset_x_px: parseFloat(box.style.left) || 0,
+        offset_y_px: parseFloat(box.style.top) || 0,
+        width_px: resized ? parseFloat(box.style.width) || box.offsetWidth : Number(box.dataset.w),
+        height_px: resized ? parseFloat(box.style.minHeight) || box.offsetHeight : Number(box.dataset.h),
+        is_line: false,
+        has_border: box.style.borderTopStyle === 'solid',
+        behind_doc: box.style.zIndex === '0',
+        paragraphs: boxParagraphs(box),
+        source_box: isNew ? null : Number(box.dataset.tb),
+        changed: true,
+      });
+    });
+    return out;
+  }
+
+  function deletedBoxes(host) {
+    if (!host?.dataset?.tbs) return [];
+    const present = new Set([...host.querySelectorAll(':scope > .doc-float-txbx[data-tb]')].map((b) => Number(b.dataset.tb)));
+    return host.dataset.tbs.split(',').filter((x) => x !== '').map(Number).filter((k) => !present.has(k));
   }
 
   // A run of loose inline nodes (text typed straight into the page) → one paragraph.
@@ -333,6 +412,12 @@
     markOpened(container, sourceB64) {
       KeanDoc.sourceB64 = sourceB64 || null;
       if (window.ThaiLayout) ThaiLayout.clear(container);
+      container.querySelectorAll('.doc-float-txbx[data-tb]').forEach((box) => {
+        box.querySelectorAll(':scope > [data-tp]').forEach((l) => { l.dataset.tsig = fingerprint(l); });
+        box.dataset.bsig = fingerprint(box);
+        const host = box.parentElement;
+        if (host) host.dataset.tbs = [...host.querySelectorAll(':scope > .doc-float-txbx[data-tb]')].map((b) => b.dataset.tb).join(',');
+      });
       container.querySelectorAll('[data-src]').forEach((el) => { el.dataset.sig = fingerprint(el); });
       container.querySelectorAll('td[data-cell]').forEach((el) => { el.dataset.sig = fingerprint(el); });
     },

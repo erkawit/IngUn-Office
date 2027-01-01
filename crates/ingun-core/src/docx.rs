@@ -381,6 +381,8 @@ struct AnchorState {
     /// Word files store text boxes. It becomes `active` once its `v:textbox` starts.
     vml: bool,
     txbx_paras: Vec<KeanParagraph>,
+    /// Which text box of the paragraph this is, counted like the writer counts them.
+    txbx_ord: Option<usize>,
 }
 
 #[derive(Default, Clone)]
@@ -438,6 +440,8 @@ fn parse_body_blocks(
 
     let mut fallback_depth = 0usize;
     let mut txbx_depth = 0usize;
+    // Text boxes seen so far in the current outer paragraph (Fallback copies skipped).
+    let mut txbx_ord = 0usize;
 
     let mut tbl_depth = 0usize;
     let mut in_tbl_pr = false;
@@ -482,6 +486,10 @@ fn parse_body_blocks(
                 }
                 match tag.as_str() {
                     "txbxContent" => {
+                        if txbx_depth == 0 {
+                            anchor.txbx_ord = Some(txbx_ord);
+                            txbx_ord += 1;
+                        }
                         txbx_depth += 1;
                     }
                     "tbl" => {
@@ -520,6 +528,9 @@ fn parse_body_blocks(
                         in_tc_borders = true;
                     }
                     "p" => {
+                        if p_stack.is_empty() {
+                            txbx_ord = 0;
+                        }
                         p_counter += 1;
                         let mut pf = ParaFrame {
                             para: new_empty_paragraph(p_counter),
@@ -942,6 +953,9 @@ fn parse_body_blocks(
                                             has_border: false,
                                             behind_doc: false,
                                             paragraphs: vec![pf.para],
+                                            // Inline boxes are shown, not edited as boxes.
+                                            source_box: None,
+                                            changed: false,
                                         });
                                     }
                                 }
@@ -1109,7 +1123,9 @@ fn emit_floating_box(anchor: &mut AnchorState, p_stack: &mut [ParaFrame]) {
                     is_line,
                     has_border: anchor.has_visible_stroke && !anchor.stroke_no_fill,
                     behind_doc: anchor.behind_doc,
+                    source_box: if anchor.txbx_paras.is_empty() { None } else { anchor.txbx_ord },
                     paragraphs: std::mem::take(&mut anchor.txbx_paras),
+                    changed: false,
                 });
             }
         }
@@ -1409,18 +1425,26 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
             let box_inner: String = fb
                 .paragraphs
                 .iter()
-                .map(|tp| {
+                .enumerate()
+                .map(|(ti, tp)| {
                     let p_html = render_paragraph_html(tp, (box_w * 0.75).max(48.0));
                     p_html
-                        .replacen("<p style=\"", "<span style=\"display:block;", 1)
+                        .replacen("<p style=\"", &format!("<span data-tp=\"{}\" style=\"display:block;", ti), 1)
                         .trim_end_matches("</p>")
                         .to_string()
                         + "</span>"
                 })
                 .collect::<Vec<_>>()
                 .join("");
+            // `data-tb` names the box for saving; boxes without one (inline text boxes)
+            // are shown but not edited.
+            let tb_attrs = match fb.source_box {
+                Some(k) => format!(r#" data-tb="{}" data-w="{:.1}" data-h="{:.1}""#, k, fb.width_px, fb.height_px),
+                None => r#" contenteditable="false""#.to_string(),
+            };
             inner.push_str(&format!(
-                r#"<span class="doc-float-txbx" style="display:block;left:{:.1}px;top:{:.1}px;width:{:.1}px;min-height:{:.1}px;z-index:{};{}">{}</span>"#,
+                r#"<span class="doc-float-txbx"{} style="display:block;left:{:.1}px;top:{:.1}px;width:{:.1}px;min-height:{:.1}px;z-index:{};{}">{}</span>"#,
+                tb_attrs,
                 fb.offset_x_px,
                 fb.offset_y_px,
                 box_w,
@@ -1716,6 +1740,7 @@ fn new_empty_paragraph(idx: usize) -> KeanParagraph {
         page_break_before: false,
         source_index: None,
         source_unchanged: false,
+        deleted_boxes: Vec::new(),
     }
 }
 

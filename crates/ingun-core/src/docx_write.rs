@@ -35,10 +35,15 @@ use std::io::{Cursor, Read, Write};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+#[path = "docx_textbox.rs"]
+mod textbox;
+
 const NS_W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NS_WP: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const NS_V: &str = "urn:schemas-microsoft-com:vml";
+const NS_O: &str = "urn:schemas-microsoft-com:office:office";
 const NS_PIC: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
@@ -649,6 +654,7 @@ fn plain_paragraph(text: &str) -> KeanParagraph {
         page_break_before: false,
         source_index: None,
         source_unchanged: false,
+        deleted_boxes: Vec::new(),
     };
     p.style.align = TextAlign::Left;
     p
@@ -1348,6 +1354,11 @@ fn patched_table(xml: &str, tbl: &XmlChild, orig: Option<&KeanTable>, edited: &K
 
 /// Adds namespace declarations the rewritten paragraphs use to the root element.
 fn ensure_root_namespaces(doc_xml: &str) -> Result<String> {
+    ensure_root_namespaces_with(doc_xml, &[])
+}
+
+/// Like `ensure_root_namespaces`, also declaring `extra` prefixes.
+fn ensure_root_namespaces_with(doc_xml: &str, extra: &[(&str, &str)]) -> Result<String> {
     let root_start = doc_xml.find("<w:document").ok_or_else(|| anyhow!("ไม่พบ <w:document>"))?;
     let root_end = root_start + doc_xml[root_start..].find('>').ok_or_else(|| anyhow!("root"))?;
     let root = &doc_xml[root_start..root_end];
@@ -1355,7 +1366,7 @@ fn ensure_root_namespaces(doc_xml: &str) -> Result<String> {
         bail!("main namespace is not bound to the w prefix");
     }
     let mut add = String::new();
-    for (p, ns) in [("r", NS_R), ("wp", NS_WP)] {
+    for &(p, ns) in [("r", NS_R), ("wp", NS_WP)].iter().chain(extra.iter()) {
         let decl = format!("xmlns:{}=", p);
         if !root.contains(&decl) {
             add.push_str(&format!(r#" xmlns:{}="{}""#, p, ns));
@@ -1422,6 +1433,7 @@ pub(crate) fn write_docx_keeping_original(doc: &KeanDocument, original: &[u8]) -
     let mut gap_start = body_start;
     let mut next_orig = 0usize; // first original element not yet passed
     let mut used = vec![false; elems.len()];
+    let mut new_box_id = 0u32;
 
     // Emits the text between elements up to element `i` (wrappers, bookmarks), dropping
     // any original elements before `i` that the user deleted.
@@ -1447,24 +1459,29 @@ pub(crate) fn write_docx_keeping_original(doc: &KeanDocument, original: &[u8]) -
                         used[i] = true;
                         let el = &elems[i];
                         let orig_xml = &doc_xml[el.start..el.end];
-                        if p.source_unchanged {
-                            out.push_str(orig_xml);
+                        let px = if p.source_unchanged {
+                            orig_xml.to_string()
                         } else {
-                            out.push_str(&regenerated_paragraph(orig_xml, orig_paras.get(&i).copied(), p, &mut media));
-                        }
+                            regenerated_paragraph(orig_xml, orig_paras.get(&i).copied(), p, &mut media)
+                        };
+                        out.push_str(&textbox::apply_box_edits(px, orig_paras.get(&i).copied(), p, &mut media, &mut new_box_id));
                     }
                     Some(i) => {
                         // A copy of an original paragraph (for example after pressing Enter
                         // at its start): reuse its XML if untouched, otherwise its style.
                         let el = &elems[i];
                         let orig_xml = &doc_xml[el.start..el.end];
-                        if p.source_unchanged {
-                            out.push_str(orig_xml);
+                        let px = if p.source_unchanged {
+                            orig_xml.to_string()
                         } else {
-                            out.push_str(&regenerated_paragraph(orig_xml, orig_paras.get(&i).copied(), p, &mut media));
-                        }
+                            regenerated_paragraph(orig_xml, orig_paras.get(&i).copied(), p, &mut media)
+                        };
+                        out.push_str(&textbox::apply_box_edits(px, orig_paras.get(&i).copied(), p, &mut media, &mut new_box_id));
                     }
-                    None => out.push_str(&new_paragraph_xml(p, &mut media)),
+                    None => {
+                        let px = new_paragraph_xml(p, &mut media);
+                        out.push_str(&textbox::apply_box_edits(px, None, p, &mut media, &mut new_box_id));
+                    }
                 }
             }
             KeanBlock::Table(t) => {
@@ -1527,8 +1544,9 @@ pub(crate) fn write_docx_keeping_original(doc: &KeanDocument, original: &[u8]) -
     out.push_str(&doc_xml[body_end..]);
 
     // New pictures use the r: and wp: prefixes; declare them if the original did not.
-    if !media.images.is_empty() {
-        out = ensure_root_namespaces(&out)?;
+    if !media.images.is_empty() || textbox::uses_new_vml(&out) {
+        let extra: &[(&str, &str)] = if textbox::uses_new_vml(&out) { &[("v", NS_V), ("o", NS_O)] } else { &[] };
+        out = ensure_root_namespaces_with(&out, extra)?;
     }
 
     // Sanity check: the result must still be well-formed XML.
@@ -1756,11 +1774,7 @@ mod tests {
         zip.finish().unwrap().into_inner()
     }
 
-    /// Word 2003-style text box: a VML `v:shape` placed with `position:absolute` whose
-    /// `v:textbox` holds several paragraphs. They must stay together in one box at the
-    /// shape's position, not become one box per line stacked at the same spot.
-    #[test]
-    fn vml_textbox_is_one_box_at_its_position() {
+    fn vml_box_docx() -> Vec<u8> {
         let doc = format!(
             r##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="{w}" xmlns:r="{r}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body><w:p><w:r><w:pict><v:shape id="box1" type="#_x0000_t202" style="position:absolute;margin-left:128.25pt;margin-top:1.25pt;width:370.1pt;height:174.05pt;z-index:-251622912" stroked="f"><v:textbox><w:txbxContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>หนึ่ง</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>สอง</w:t></w:r></w:p><w:p><w:r><w:t>สาม</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"##,
@@ -1778,6 +1792,93 @@ mod tests {
             zip.write_all(body.as_bytes()).unwrap();
         }
         let bytes = zip.finish().unwrap().into_inner();
+        bytes
+    }
+
+    fn para_with_box(d: &mut KeanDocument) -> &mut KeanParagraph {
+        d.blocks
+            .iter_mut()
+            .find_map(|b| match b {
+                KeanBlock::Paragraph(p) if !p.floating_boxes.is_empty() => Some(p),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    /// Text, position and border edits in a Word text box reach the saved file.
+    #[test]
+    fn text_box_edits_are_saved() {
+        let original = vml_box_docx();
+        let mut d = opened(&original);
+        {
+            let p = para_with_box(&mut d);
+            let b = &mut p.floating_boxes[0];
+            assert_eq!(b.source_box, Some(0));
+            for (i, tp) in b.paragraphs.iter_mut().enumerate() {
+                tp.source_index = Some(i);
+                tp.source_unchanged = true;
+            }
+            b.paragraphs[1].source_unchanged = false;
+            b.paragraphs[1].text = "สองแก้แล้ว".into();
+            b.paragraphs[1].runs = vec![KeanRun { text: "สองแก้แล้ว".into(), ..b.paragraphs[1].runs[0].clone() }];
+            b.offset_x_px += 20.0;
+            b.width_px = 300.0;
+            b.has_border = true;
+            b.behind_doc = false;
+            b.changed = true;
+        }
+        let saved = write_docx(&d).unwrap();
+        let xml = part(&saved, "word/document.xml");
+        assert!(xml.contains("สองแก้แล้ว") && xml.contains("หนึ่ง") && xml.contains("สาม"), "{}", xml);
+        assert!(xml.contains("margin-left:143.25pt") && xml.contains("width:225pt"), "{}", xml);
+        let again = read_docx(&saved).unwrap();
+        let b = again.paragraphs.iter().flat_map(|p| p.floating_boxes.iter()).next().unwrap();
+        assert_eq!(b.paragraphs.len(), 3);
+        assert_eq!(b.paragraphs[1].text, "สองแก้แล้ว");
+        assert!((b.offset_x_px - 191.0).abs() < 0.5, "x {}", b.offset_x_px);
+        assert!(b.has_border && !b.behind_doc);
+    }
+
+    /// A deleted box goes; a new box is written as a VML text box Word can read.
+    #[test]
+    fn text_boxes_can_be_deleted_and_added() {
+        let original = vml_box_docx();
+        let mut d = opened(&original);
+        para_with_box(&mut d).deleted_boxes = vec![0];
+        let xml = part(&write_docx(&d).unwrap(), "word/document.xml");
+        assert!(!xml.contains("txbxContent") && !xml.contains("หนึ่ง"), "{}", xml);
+
+        let mut d = opened(&original);
+        let p = para_with_box(&mut d);
+        let mut nb = p.floating_boxes[0].clone();
+        nb.source_box = None;
+        nb.offset_x_px = 40.0;
+        nb.offset_y_px = 10.0;
+        nb.width_px = 160.0;
+        nb.height_px = 40.0;
+        nb.has_border = true;
+        nb.behind_doc = false;
+        nb.paragraphs.truncate(1);
+        nb.paragraphs[0].source_index = None;
+        nb.paragraphs[0].source_unchanged = false;
+        nb.paragraphs[0].text = "กล่องใหม่".into();
+        nb.paragraphs[0].runs = vec![KeanRun { text: "กล่องใหม่".into(), ..nb.paragraphs[0].runs[0].clone() }];
+        p.floating_boxes.push(nb);
+        let saved = write_docx(&d).unwrap();
+        let again = read_docx(&saved).unwrap();
+        let boxes: Vec<_> = again.paragraphs.iter().flat_map(|p| p.floating_boxes.iter()).collect();
+        assert_eq!(boxes.len(), 2);
+        assert_eq!(boxes[1].paragraphs[0].text, "กล่องใหม่");
+        assert!((boxes[1].offset_x_px - 40.0).abs() < 0.5 && boxes[1].has_border);
+        assert_eq!(boxes[1].source_box, Some(1));
+    }
+
+    /// Word 2003-style text box: a VML `v:shape` placed with `position:absolute` whose
+    /// `v:textbox` holds several paragraphs. They must stay together in one box at the
+    /// shape's position, not become one box per line stacked at the same spot.
+    #[test]
+    fn vml_textbox_is_one_box_at_its_position() {
+        let bytes = vml_box_docx();
         let d = read_docx(&bytes).unwrap();
         let boxes: Vec<_> = d.paragraphs.iter().flat_map(|p| p.floating_boxes.iter()).collect();
         assert_eq!(boxes.len(), 1, "one box, not one per line");

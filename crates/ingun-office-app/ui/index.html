@@ -5,189 +5,244 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-  <title>IngUn Office — ตัวติดตั้ง อัปเดต &amp; แจ้งปัญหา</title>
+  <title>IngUn Office</title>
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="mobile.css" />
 </head>
 <body>
-  <div class="updater-shell">
-    <!-- Top Header -->
-    <header class="hdr">
-      <div class="brand">
-        <img src="assets/ingun-office.png" alt="IngUn Office" class="brand-logo" />
-        <div>
-          <h1>IngUn Office</h1>
-          <p>ตัวจัดการติดตั้ง • ตรวจสอบอัปเดต • แจ้งปัญหา &amp; แนะนำผลิตภัณฑ์</p>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-font" viewBox="0 0 24 24"><path d="M4 20 10 4h1l6 16M6.5 14h8M16 20h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h7M8 11h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-word" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7 8 1.7 8L12 10l3.3 6L17 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5M9 13h6M9 17h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <aside class="side">
+      <div class="side-brand">
+        <img src="assets/ingun-office.png" alt="" />
+        <div><b>IngUn Office</b><small id="sideVer">v0.1.5</small></div>
+      </div>
+      <nav class="nav" aria-label="เมนู">
+        <button class="nav-it on" data-go="home"><svg class="i"><use href="#i-home"/></svg><span>หน้าแรก</span></button>
+        <button class="nav-it" data-go="updates"><svg class="i"><use href="#i-refresh"/></svg><span>อัปเดต</span><i class="dot" id="navUpdateDot" hidden></i></button>
+        <button class="nav-it" data-go="fonts"><svg class="i"><use href="#i-font"/></svg><span>แบบอักษร</span></button>
+        <button class="nav-it" data-go="manuals"><svg class="i"><use href="#i-book"/></svg><span>คู่มือ</span></button>
+        <button class="nav-it" data-go="report"><svg class="i"><use href="#i-chat"/></svg><span>แจ้งปัญหา</span></button>
+      </nav>
+      <div class="side-foot"><span id="osInfo"></span></div>
+    </aside>
+
+    <main class="main">
+      <!-- ============ Home ============ -->
+      <section class="page on" id="page-home">
+        <div class="hero">
+          <div class="hero-text">
+            <span class="hero-kicker">ชุดโปรแกรมสำนักงานภาษาไทย</span>
+            <h1>เขียน คิด คุย<br />ครบในที่เดียว</h1>
+            <p>เปิดโปรแกรม ตรวจสอบรุ่นใหม่ จัดการแบบอักษร และอ่านคู่มือ ได้จากหน้านี้</p>
+            <div class="hero-status" id="heroStatus">
+              <span class="pulse"></span><span id="heroStatusText">ยังไม่ได้ตรวจสอบรุ่นใหม่</span>
+              <button class="btn light sm" id="btnHeroCheck"><svg class="i"><use href="#i-refresh"/></svg>ตรวจสอบ</button>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <img class="art kean" src="assets/ingun-kean.png" alt="" />
+            <img class="art kid" src="assets/ingun-kid.png" alt="" />
+            <img class="art kui" src="assets/ingun-kui.png" alt="" />
+          </div>
         </div>
-      </div>
-      <div class="hdr-right">
-        <span class="ver-pill" id="verPill">v0.1.4 • ทดลองใช้ฟรี</span>
-        <button class="btn primary" id="btnCheckUpdate">🔄 ตรวจสอบอัปเดต</button>
-      </div>
-    </header>
 
-    <!-- Nav Tabs (ONLY Updater & Reporter — NO embedded editors!) -->
-    <nav class="tabs">
-      <button class="tab active" data-tab="apps">📦 แอปและตัวติดตั้ง</button>
-      <button class="tab" data-tab="updates">🔔 รายละเอียดอัปเดต</button>
-      <button class="tab" data-tab="report">💬 แจ้งปัญหา / แนะนำ</button>
-    </nav>
+        <h2 class="sec-title">โปรแกรมของคุณ</h2>
+        <div class="apps">
+          <article class="app kean">
+            <div class="app-head">
+              <img src="assets/ingun-kean.png" alt="" />
+              <div><h3>IngUn Kean</h3><small>เขียน • เอกสารแบบ Word</small></div>
+              <span class="badge" id="statusKean">กำลังตรวจ…</span>
+            </div>
+            <p>เปิดและแก้ไฟล์ .docx ภาษาไทย ตัดคำไทยถูกหลัก จัดกระจายแบบไทย กล่องข้อความ และส่งออก PDF</p>
+            <div class="chips"><span>.docx</span><span>.doc</span><span>.dotx</span><span>.pdf</span></div>
+            <div class="app-actions">
+              <button class="btn primary" data-launch="kean"><svg class="i"><use href="#i-open"/></svg>เปิดโปรแกรม</button>
+              <button class="btn ghost" data-manual="kean"><svg class="i"><use href="#i-book"/></svg>คู่มือ</button>
+            </div>
+          </article>
+          <article class="app kid">
+            <div class="app-head">
+              <img src="assets/ingun-kid.png" alt="" />
+              <div><h3>IngUn Kid</h3><small>คิด • ตารางคำนวณแบบ Excel</small></div>
+              <span class="badge" id="statusKid">กำลังตรวจ…</span>
+            </div>
+            <p>ตารางคำนวณพร้อมสูตรไทย BAHTTEXT ผสานเซลล์ รูปแบบตัวเลข และนำเข้าส่งออก .sql .csv</p>
+            <div class="chips"><span>.xlsx</span><span>.xls</span><span>.csv</span><span>.sql</span></div>
+            <div class="app-actions">
+              <button class="btn primary" data-launch="kid"><svg class="i"><use href="#i-open"/></svg>เปิดโปรแกรม</button>
+              <button class="btn ghost" data-manual="kid"><svg class="i"><use href="#i-book"/></svg>คู่มือ</button>
+            </div>
+          </article>
+          <article class="app kui">
+            <div class="app-head">
+              <img src="assets/ingun-kui.png" alt="" />
+              <div><h3>IngUn Kui</h3><small>คุย • สไลด์และ PDF</small></div>
+              <span class="badge" id="statusKui">กำลังตรวจ…</span>
+            </div>
+            <p>ทำสไลด์แบบลากวาง เปิดไฟล์ .pptx และแก้ข้อความในไฟล์ PDF อย่างละเอียด</p>
+            <div class="chips"><span>.pptx</span><span>.ppt</span><span>.ppsx</span><span>.pdf</span></div>
+            <div class="app-actions">
+              <button class="btn primary" data-launch="kui"><svg class="i"><use href="#i-open"/></svg>เปิดโปรแกรม</button>
+              <button class="btn ghost" data-manual="kui"><svg class="i"><use href="#i-book"/></svg>คู่มือ</button>
+            </div>
+          </article>
+        </div>
 
-    <main class="content">
-      <!-- Tab 1: Apps & Installer -->
-      <section class="pane active" id="pane-apps">
-        <div class="info-strip">
+        <div class="quick">
+          <button class="q" data-go="fonts"><svg class="i"><use href="#i-font"/></svg><div><b>แบบอักษร</b><small id="quickFonts">นำเข้าครั้งเดียว ใช้ได้ทั้ง 3 โปรแกรม</small></div></button>
+          <button class="q" data-go="manuals"><svg class="i"><use href="#i-book"/></svg><div><b>คู่มือการใช้งาน</b><small>อ่านบนเว็บ หรือดาวน์โหลด Word และ PDF</small></div></button>
+          <button class="q" data-go="report"><svg class="i"><use href="#i-chat"/></svg><div><b>แจ้งปัญหา / แนะนำ</b><small>ส่งถึงทีมพัฒนาโดยตรง</small></div></button>
+        </div>
+      </section>
+
+      <!-- ============ Updates ============ -->
+      <section class="page" id="page-updates">
+        <header class="page-head"><h1>อัปเดต</h1><p>ตรวจสอบรุ่นใหม่ของ IngUn Office ทั้งชุด</p></header>
+        <div class="upd-card" id="updCard" data-state="idle">
+          <div class="upd-ring"><svg class="i ok"><use href="#i-check"/></svg><svg class="i spin"><use href="#i-refresh"/></svg><svg class="i new"><use href="#i-down"/></svg><svg class="i idle"><use href="#i-refresh"/></svg></div>
+          <div class="upd-main">
+            <h2 id="updTitle">ยังไม่ได้ตรวจสอบ</h2>
+            <p id="updSub">กดตรวจสอบเพื่อดูว่ามีรุ่นใหม่หรือไม่</p>
+            <div class="ver-row">
+              <div class="ver"><small>รุ่นที่ใช้อยู่</small><b id="verCurrent">–</b></div>
+              <div class="ver-arrow">→</div>
+              <div class="ver"><small>รุ่นล่าสุด</small><b id="verLatest">–</b></div>
+            </div>
+          </div>
+          <div class="upd-actions">
+            <button class="btn primary" id="btnCheckNow"><svg class="i"><use href="#i-refresh"/></svg>ตรวจสอบตอนนี้</button>
+            <button class="btn success" id="btnDownload" hidden><svg class="i"><use href="#i-down"/></svg>ดาวน์โหลดรุ่นใหม่</button>
+            <small id="updChecked"></small>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <h3>มีอะไรใหม่</h3>
+            <div class="notes" id="releaseNotes"><p class="muted">รายละเอียดจะแสดงหลังตรวจสอบ</p></div>
+          </div>
+          <div class="card">
+            <h3>โปรแกรมที่ต้องการอัปเดต</h3>
+            <label class="sw"><input type="checkbox" id="chkKean" checked /><span class="sw-ui"></span><img src="assets/ingun-kean.png" alt="" />IngUn Kean</label>
+            <label class="sw"><input type="checkbox" id="chkKid" checked /><span class="sw-ui"></span><img src="assets/ingun-kid.png" alt="" />IngUn Kid</label>
+            <label class="sw"><input type="checkbox" id="chkKui" checked /><span class="sw-ui"></span><img src="assets/ingun-kui.png" alt="" />IngUn Kui</label>
+            <div class="row-end"><button class="btn ghost" id="btnApplyInstall">บันทึกการเลือก</button></div>
+            <details class="adv">
+              <summary>ตั้งค่าขั้นสูง</summary>
+              <label class="field">เซิร์ฟเวอร์อัปเดต<input id="serverUrl" value="https://ingun-office.vercel.app" /></label>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Fonts ============ -->
+      <section class="page" id="page-fonts">
+        <header class="page-head"><h1>แบบอักษร</h1><p>นำเข้าไฟล์แบบอักษรครั้งเดียว แล้ว IngUn Kean, Kid และ Kui ใช้ร่วมกันเมื่อเปิดโปรแกรมครั้งถัดไป</p></header>
+
+        <div class="drop" id="fontDrop" tabindex="0">
+          <svg class="i big"><use href="#i-upload"/></svg>
           <div>
-            <strong>แยกติดตั้งเป็นแอปอิสระ 3 โปรแกรม</strong>
-            <span>IngUn Office ทำหน้าที่เฉพาะติดตั้ง อัปเดต เปิดใช้งาน และส่งแจ้งปัญหาเท่านั้น — ไม่ได้รวมหน้าแก้ไขเอกสารไว้ในตัวนี้</span>
+            <b>ลากไฟล์แบบอักษรมาวางที่นี่</b>
+            <small>หรือเลือกหลายไฟล์พร้อมกัน รองรับ .ttf .otf .ttc .woff .woff2 เช่น TH SarabunIT๙ ทั้งตัวปกติ หนา เอียง</small>
           </div>
-          <div class="strip-actions">
-            <button class="btn ghost" id="btnSelectAll">เลือกทั้งหมด</button>
-            <button class="btn success" id="btnApplyInstall">💾 บันทึกการเลือก</button>
-          </div>
+          <button class="btn primary" id="btnPickFonts"><svg class="i"><use href="#i-upload"/></svg>เลือกไฟล์</button>
+          <input type="file" id="fontInput" accept="*/*" multiple hidden />
         </div>
+        <div class="import-log" id="importLog" hidden></div>
+        <div class="note warn" id="fontsNoShare" hidden></div>
 
-        <div class="app-grid">
-          <!-- IngUn Kean -->
-          <article class="app-card kean">
-            <div class="card-top">
-              <img src="assets/ingun-kean.png" alt="IngUn Kean" />
-              <div class="card-title">
-                <h2>IngUn Kean (เขียน)</h2>
-                <small>โปรแกรมเอกสารสไตล์ Microsoft Word</small>
-              </div>
-              <label class="chk"><input type="checkbox" id="chkKean" checked /><span>ติดตั้ง/อัปเดต</span></label>
-            </div>
-            <p class="card-desc">รองรับ .docx, .doc, .docm, .dotx, .dotm พร้อมรูปภาพ ตาราง เส้นประ ตัดคำไทย ORST และจัดกระจายไทย</p>
-            <div class="card-meta">
-              <span class="status-badge" id="statusKean">กำลังตรวจ...</span>
-              <span class="price-tag">459 บาท</span>
-            </div>
-            <div class="card-actions">
-              <button class="btn launch" data-launch="kean">🚀 เปิด IngUn Kean</button>
-            </div>
-          </article>
-
-          <!-- IngUn Kid -->
-          <article class="app-card kid">
-            <div class="card-top">
-              <img src="assets/ingun-kid.png" alt="IngUn Kid" />
-              <div class="card-title">
-                <h2>IngUn Kid (คิด)</h2>
-                <small>โปรแกรมตารางคำนวณสไตล์ Microsoft Excel</small>
-              </div>
-              <label class="chk"><input type="checkbox" id="chkKid" checked /><span>ติดตั้ง/อัปเดต</span></label>
-            </div>
-            <p class="card-desc">รองรับ .xlsx, .xls, .xlsb, .xlsm, .sql, .mdb, .csv พร้อมผสานเซลล์ รูปแบบ #,##0.00 และสูตรไทย 50+ (รวม BAHTTEXT)</p>
-            <div class="card-meta">
-              <span class="status-badge" id="statusKid">กำลังตรวจ...</span>
-              <span class="price-tag">459 บาท</span>
-            </div>
-            <div class="card-actions">
-              <button class="btn launch" data-launch="kid">🚀 เปิด IngUn Kid</button>
-            </div>
-          </article>
-
-          <!-- IngUn Kui -->
-          <article class="app-card kui">
-            <div class="card-top">
-              <img src="assets/ingun-kui.png" alt="IngUn Kui" />
-              <div class="card-title">
-                <h2>IngUn Kui (คุย)</h2>
-                <small>โปรแกรมสไลด์ PowerPoint + Canva &amp; PDF</small>
-              </div>
-              <label class="chk"><input type="checkbox" id="chkKui" checked /><span>ติดตั้ง/อัปเดต</span></label>
-            </div>
-            <p class="card-desc">รองรับ .pptx, .ppt, .ppsx และแก้ไขไฟล์ PDF ละเอียด ตรวจต้นทาง Word/Excel/PowerPoint/Kean/Kid/Kui</p>
-            <div class="card-meta">
-              <span class="status-badge" id="statusKui">กำลังตรวจ...</span>
-              <span class="price-tag">459 บาท</span>
-            </div>
-            <div class="card-actions">
-              <button class="btn launch" data-launch="kui">🚀 เปิด IngUn Kui</button>
-            </div>
-          </article>
+        <div class="font-tools">
+          <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="fontSearch" placeholder="ค้นหาแบบอักษร" /></label>
+          <span class="muted" id="fontCount"></span>
+          <button class="btn ghost" id="btnOpenFontFolder"><svg class="i"><use href="#i-folder"/></svg>เปิดโฟลเดอร์</button>
         </div>
+        <div class="fonts" id="fontList"></div>
+      </section>
 
-        <div class="bundle-note">
-          <span>🎁 ซื้อครบทั้ง 3 โปรแกรมราคาพิเศษ <b>1,090 บาท</b> (ประหยัด 287 บาท) • ซื้อขาด อัปเดตตลอดชีพ</span>
-          <span class="trial">ช่วงแรกเปิดทดลองใช้งานฟรีทุกฟีเจอร์</span>
+      <!-- ============ Manuals ============ -->
+      <section class="page" id="page-manuals">
+        <header class="page-head"><h1>คู่มือการใช้งาน</h1><p>อ่านบนเว็บแบบมีภาพประกอบ หรือดาวน์โหลดเก็บไว้เป็น Word และ PDF</p></header>
+        <div class="manuals">
+          <article class="man kean">
+            <img src="assets/ingun-kean.png" alt="" />
+            <h3>คู่มือ IngUn Kean</h3>
+            <p>เปิด แก้ และบันทึกไฟล์ Word ภาษาไทย กล่องข้อความ แบบอักษร ระยะห่างตัวอักษร และหนังสือราชการ</p>
+            <div class="man-actions">
+              <button class="btn primary" data-url="manual/kean"><svg class="i"><use href="#i-open"/></svg>อ่านบนเว็บ</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kean-Manual.docx"><svg class="i"><use href="#i-word"/></svg>Word</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kean-Manual.pdf"><svg class="i"><use href="#i-pdf"/></svg>PDF</button>
+            </div>
+          </article>
+          <article class="man kid">
+            <img src="assets/ingun-kid.png" alt="" />
+            <h3>คู่มือ IngUn Kid</h3>
+            <p>ตารางคำนวณ สูตรไทย BAHTTEXT การผสานเซลล์ รูปแบบตัวเลข และการนำเข้าส่งออกข้อมูล</p>
+            <div class="man-actions">
+              <button class="btn primary" data-url="manual/kid"><svg class="i"><use href="#i-open"/></svg>อ่านบนเว็บ</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kid-Manual.docx"><svg class="i"><use href="#i-word"/></svg>Word</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kid-Manual.pdf"><svg class="i"><use href="#i-pdf"/></svg>PDF</button>
+            </div>
+          </article>
+          <article class="man kui">
+            <img src="assets/ingun-kui.png" alt="" />
+            <h3>คู่มือ IngUn Kui</h3>
+            <p>ทำสไลด์ เปิดไฟล์ PowerPoint และแก้ข้อความในไฟล์ PDF</p>
+            <div class="man-actions">
+              <button class="btn primary" data-url="manual/kui"><svg class="i"><use href="#i-open"/></svg>อ่านบนเว็บ</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kui-Manual.docx"><svg class="i"><use href="#i-word"/></svg>Word</button>
+              <button class="btn ghost" data-url="manual/IngUn-Kui-Manual.pdf"><svg class="i"><use href="#i-pdf"/></svg>PDF</button>
+            </div>
+          </article>
         </div>
       </section>
 
-      <!-- Tab 2: Updates -->
-      <section class="pane" id="pane-updates">
-        <div class="server-row">
-          <label>เซิร์ฟเวอร์อัปเดต / Webboard:</label>
-          <input id="serverUrl" value="https://ingun-office.vercel.app" />
-          <button class="btn primary" id="btnCheckNow">เช็กเวอร์ชันล่าสุด</button>
-        </div>
-        <div class="update-box" id="updateBox">
-          <h3>เวอร์ชันปัจจุบัน: v0.1.4</h3>
-          <p>กด “เช็กเวอร์ชันล่าสุด” เพื่อตรวจสอบบันทึกการอัปเดตระบบจากเซิร์ฟเวอร์</p>
-          <ul>
-            <li>แยกแอปทำงานเป็นอิสระ 4 ตัว: IngUn Kean.app, IngUn Kid.app, IngUn Kui.app และ IngUn Office.app</li>
-            <li>ปรับปรุงตัวอ่าน .docx ให้แสดงรูปภาพฝัง ตารางมีเส้นขอบ เส้นประ และหน้ากระดาษ A4 สมจริง</li>
-            <li>ปรับปรุงตัวอ่าน .xlsx ให้รองรับผสานเซลล์ (colspan/rowspan) รูปแบบ #,##0.00 และความกว้าง/สูงอัตโนมัติ</li>
-            <li>ออกแบบหน้าตา Ribbon และเมนูสไตล์ Microsoft Word / Excel / PowerPoint</li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- Tab 3: Feedback / Bug Reporter -->
-      <section class="pane" id="pane-report">
-        <form class="report-form" id="reportForm">
+      <!-- ============ Report ============ -->
+      <section class="page" id="page-report">
+        <header class="page-head"><h1>แจ้งปัญหา / แนะนำ</h1><p>บอกทีมพัฒนาว่าเจออะไร หรืออยากได้อะไรเพิ่ม</p></header>
+        <form class="card form" id="reportForm">
           <div class="form-grid">
-            <label>
-              โปรแกรมที่เกี่ยวข้อง
+            <label class="field">โปรแกรม
               <select id="repApp">
                 <option value="kean">IngUn Kean (เขียน)</option>
                 <option value="kid">IngUn Kid (คิด)</option>
                 <option value="kui">IngUn Kui (คุย)</option>
-                <option value="office">IngUn Office (ตัวติดตั้ง/อัปเดต)</option>
+                <option value="office">IngUn Office</option>
               </select>
             </label>
-            <label>
-              ประเภทเรื่อง
+            <label class="field">ประเภท
               <select id="repCat">
-                <option value="bug">แจ้งปัญหา / บั๊ก</option>
-                <option value="feature">เสนอปรับปรุง / ฟีเจอร์ใหม่</option>
+                <option value="bug">แจ้งปัญหา</option>
+                <option value="feature">เสนอความสามารถใหม่</option>
                 <option value="question">สอบถามการใช้งาน</option>
               </select>
             </label>
-            <label>
-              ชื่อผู้แจ้ง
-              <input id="repName" placeholder="เช่น คุณสมชาย" required />
-            </label>
-            <label>
-              อีเมลติดต่อกลับ (ถ้ามี)
-              <input id="repEmail" type="email" placeholder="you@example.com" />
-            </label>
+            <label class="field">ชื่อผู้แจ้ง<input id="repName" placeholder="ชื่อที่ให้ทีมเรียก" required /></label>
+            <label class="field">อีเมลติดต่อกลับ (ถ้ามี)<input id="repEmail" type="email" placeholder="you@example.com" /></label>
           </div>
-          <label>
-            หัวข้อ
-            <input id="repTitle" placeholder="สรุปปัญหาหรือข้อเสนอแนะสั้นๆ" required />
-          </label>
-          <label>
-            รายละเอียดเพิ่มเติม
-            <textarea id="repMsg" rows="4" placeholder="อธิบายขั้นตอนที่พบปัญหา หรือรายละเอียดไฟล์ .docx/.xlsx/.pdf..." required></textarea>
-          </label>
-          <label class="pub-check">
-            <input type="checkbox" id="repPublic" checked />
-            <span>เผยแพร่หัวข้อนี้ไปยัง Webboard เพื่อพูดคุยและติดตามคำตอบได้</span>
-          </label>
-          <div class="form-foot">
-            <span id="repStatus"></span>
-            <button type="submit" class="btn primary">📨 ส่งรายงานปัญหา / ข้อเสนอแนะ</button>
-          </div>
+          <label class="field">หัวข้อ<input id="repTitle" placeholder="สรุปสั้นๆ" required /></label>
+          <label class="field">รายละเอียด<textarea id="repMsg" rows="5" placeholder="ทำอะไรอยู่ เกิดอะไรขึ้น และอยากให้เป็นอย่างไร" required></textarea></label>
+          <label class="sw inline"><input type="checkbox" id="repPublic" checked /><span class="sw-ui"></span>แสดงหัวข้อนี้ในเว็บบอร์ด เพื่อให้ผู้ใช้คนอื่นเห็นคำตอบด้วย</label>
+          <div class="row-end"><span id="repStatus" class="muted"></span><button type="submit" class="btn primary">ส่งถึงทีมพัฒนา</button></div>
         </form>
       </section>
     </main>
-
-    <footer class="ftr">
-      <span>IngUn Office Updater • พัฒนาด้วย Rust + Tauri v2 โดย IngUn Soft Tech</span>
-      <span id="osInfo">macOS</span>
-    </footer>
   </div>
 
   <div class="toast" id="toast" hidden></div>
