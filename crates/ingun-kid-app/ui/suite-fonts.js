@@ -133,5 +133,28 @@
     return systemFamilies;
   }
 
-  window.IngUnSharedFonts = { ready: load(), system: loadSystem(), systemFamilies, families, fonts, readFontInfo };
+  // Shows a font in a picker even when the list does not have it yet (a font named in
+  // an opened file, or one the list is still loading), so the box never goes blank and
+  // the name is kept when the file is saved again.
+  function pick(sel, name) {
+    if (!sel) return;
+    if (!name) { sel.selectedIndex = 0; return; }
+    const have = [...sel.options].find((o) => o.value.toLowerCase() === String(name).toLowerCase());
+    if (!have) {
+      let group = sel.querySelector('optgroup[data-in-file]');
+      if (!group) {
+        group = document.createElement('optgroup');
+        group.label = 'แบบอักษรในไฟล์นี้';
+        group.dataset.inFile = '1';
+        sel.appendChild(group);
+      }
+      const o = document.createElement('option');
+      o.value = name;
+      o.textContent = name;
+      group.appendChild(o);
+    }
+    sel.value = have ? have.value : name;
+  }
+
+  window.IngUnSharedFonts = { ready: load(), system: loadSystem(), systemFamilies, families, fonts, readFontInfo, pick };
 })();

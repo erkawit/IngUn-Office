@@ -79,6 +79,13 @@ fn with_extension(path: std::path::PathBuf, ext: &str) -> std::path::PathBuf {
     }
 }
 
+/// Paths the user chose in a Save dialog during this run: only these can be written
+/// with `office_write_file`, so the page can never write anywhere else.
+fn approved() -> &'static std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>> {
+    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> = std::sync::OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
 /// The commands each app registers with `tauri::generate_handler!`, as
 /// `ingun_desktop::commands::office_save_dialog` and so on. (Tauri commands of a
 /// library live in a module of their own.)
@@ -100,7 +107,76 @@ pub mod commands {
         let (label, ext) = filter_for(&kind);
         let file_name = clean_file_name(&name, ext);
         let picked = desktop::save_dialog(window, file_name, label, ext).await?;
-        Ok(picked.map(|p| with_extension(p, ext).to_string_lossy().into_owned()))
+        let picked = picked.map(|p| with_extension(p, ext));
+        if let Some(p) = &picked {
+            if let Ok(mut set) = super::approved().lock() {
+                set.insert(p.clone());
+            }
+        }
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    }
+
+    /// A file picked in the system's Open dialog: its path (later saves go back to it)
+    /// and its bytes.
+    #[derive(serde::Serialize)]
+    pub struct OpenedFile {
+        path: String,
+        name: String,
+        data_b64: String,
+    }
+
+    /// Shows the system's Open dialog for the given extensions and reads the chosen
+    /// file. Saving goes back to the same file afterwards, as in Microsoft Office.
+    #[tauri::command]
+    pub async fn office_open_dialog(
+        window: tauri::WebviewWindow,
+        label: String,
+        exts: Vec<String>,
+    ) -> Result<Option<OpenedFile>, String> {
+        use base64::Engine as _;
+        let exts: Vec<String> = exts
+            .into_iter()
+            .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        let Some(path) = desktop::open_dialog(window, label, exts).await? else {
+            return Ok(None);
+        };
+        let p2 = path.clone();
+        let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&p2))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("เปิดไฟล์ไม่ได้: {e}"))?;
+        if let Ok(mut set) = super::approved().lock() {
+            set.insert(path.clone());
+        }
+        Ok(Some(OpenedFile {
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path: path.to_string_lossy().into_owned(),
+            data_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
+    }
+
+    /// Writes a document the app made (base64) to a path the user chose in the Save
+    /// dialog during this run. The file is written next to it first and then moved in
+    /// place, so a failed save never leaves half a file.
+    #[tauri::command]
+    pub async fn office_write_file(path: String, data_b64: String) -> Result<String, String> {
+        use base64::Engine as _;
+        let path = std::path::PathBuf::from(path);
+        let allowed = super::approved().lock().map(|s| s.contains(&path)).unwrap_or(false);
+        if !allowed {
+            return Err("เลือกที่บันทึกก่อน".into());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data_b64.trim())
+            .map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("ingun-saving");
+        std::fs::write(&tmp, &bytes).map_err(|e| format!("บันทึกไม่สำเร็จ: {e}"))?;
+        std::fs::rename(&tmp, &path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("บันทึกไม่สำเร็จ: {e}")
+        })?;
+        Ok(path.to_string_lossy().into_owned())
     }
 
     // ---------------------------------------------------------------------------------
@@ -157,6 +233,28 @@ mod desktop {
                     .set_can_create_directories(true)
                     .set_parent(&parent)
                     .save_file();
+                std::thread::spawn(move || {
+                    let picked = tauri::async_runtime::block_on(dialog).map(|h| h.path().to_path_buf());
+                    let _ = tx.send(picked);
+                });
+            })
+            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn open_dialog(window: tauri::WebviewWindow, label: String, exts: Vec<String>) -> Result<Option<PathBuf>, String> {
+        let (tx, rx) = mpsc::channel::<Option<PathBuf>>();
+        let parent = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
+                let mut d = rfd::AsyncFileDialog::new().set_title("เปิด").set_parent(&parent);
+                if !refs.is_empty() {
+                    d = d.add_filter(&label, &refs);
+                }
+                let dialog = d.pick_file();
                 std::thread::spawn(move || {
                     let picked = tauri::async_runtime::block_on(dialog).map(|h| h.path().to_path_buf());
                     let _ = tx.send(picked);
@@ -415,6 +513,10 @@ mod desktop {
     }
 
     pub async fn print_to_pdf(_webview: tauri::Webview, _path: PathBuf, _page: PageSpec) -> Result<(), String> {
+        Err(ONLY_DESKTOP.into())
+    }
+
+    pub async fn open_dialog(_window: tauri::WebviewWindow, _label: String, _exts: Vec<String>) -> Result<Option<PathBuf>, String> {
         Err(ONLY_DESKTOP.into())
     }
 

@@ -13,6 +13,8 @@ pub fn run() {
             ingun_desktop::commands::office_save_dialog,
             ingun_desktop::commands::office_print_to_pdf,
             ingun_desktop::commands::office_system_fonts,
+            ingun_desktop::commands::office_write_file,
+            ingun_desktop::commands::office_open_dialog,
             commands::suite_fonts_list,
             commands::suite_font_read,
             commands::get_app_info,

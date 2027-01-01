@@ -171,24 +171,40 @@ jobs:
           { grep -m1 '^package ' "$act"; cat ../../android/IngUnFonts.kt; } > "$(dirname "$act")/IngUnFonts.kt"
           # Printing and Save as PDF through the phone's print screen (crates/android/IngUnPrint.kt).
           { grep -m1 '^package ' "$act"; cat ../../android/IngUnPrint.kt; } > "$(dirname "$act")/IngUnPrint.kt"
+          # IngUn Office installs the other apps' updates (crates/android/IngUnUpdate.kt).
+          { grep -m1 '^package ' "$act"; cat ../../android/IngUnUpdate.kt; } > "$(dirname "$act")/IngUnUpdate.kt"
           python3 ../../android/patch_manifest.py gen/android/app/src/main/AndroidManifest.xml "${{ matrix.app.id }}"
           cargo tauri android build --apk --target aarch64 --ci
 
-      - name: Sign the APK for testing
+      - name: Sign the APK
         working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           unsigned=$(find gen/android -name '*-release-unsigned.apk' | head -1)
           echo "Built: $unsigned"
           bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          # A throwaway key made in this run, only so the APK can be installed for testing.
-          keytool -genkeypair -keystore test.jks -alias test -keyalg RSA -keysize 2048 -validity 30 \
-            -storepass testtest -keypass testtest -dname "CN=IngUn test build"
+          if [ -n "${ANDROID_KEYSTORE_B64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            # The project's own signing key (repository secrets): every release is signed
+            # the same way, so a new version installs over the old one on the phone.
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > sign.jks
+            pass="$ANDROID_KEYSTORE_PASSWORD"
+            alias=$(keytool -list -keystore sign.jks -storepass "$pass" | awk -F, '/PrivateKeyEntry/{print $1; exit}')
+          else
+            # No key set: a throwaway key made in this run, only so the APK can be
+            # installed for testing (a new version then needs the old one removed first).
+            keytool -genkeypair -keystore sign.jks -alias test -keyalg RSA -keysize 2048 -validity 30 \
+              -storepass testtest -keypass testtest -dname "CN=IngUn test build"
+            pass=testtest
+            alias=test
+          fi
           "$bt/zipalign" -f -p 4 "$unsigned" aligned.apk
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          "$bt/apksigner" sign --ks test.jks --ks-pass pass:testtest --key-pass pass:testtest \
+          "$bt/apksigner" sign --ks sign.jks --ks-key-alias "$alias" --ks-pass "pass:$pass" --key-pass "pass:$pass" \
             --out "$GITHUB_WORKSPACE/dist/IngUn-${{ matrix.app.id }}-android-arm64.apk" aligned.apk
-          rm -f test.jks
+          rm -f sign.jks
           ls -la "$GITHUB_WORKSPACE/dist"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

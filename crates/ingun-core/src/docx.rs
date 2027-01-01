@@ -1466,8 +1466,13 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
         }
     } else {
         let mut any_visible_content = false;
+        // Each picture carries its place among the paragraph's pictures (data-img), so
+        // the editor's changes to it can be written back into its own XML.
+        let mut img_k = 0usize;
         for r in &p.runs {
             if let Some(url) = &r.image_data_url {
+                let k = img_k;
+                img_k += 1;
                 let w_px = r.image_width_px.unwrap_or(112.0).min(640.0);
                 if r.image_floating && w_px <= 240.0 {
                     has_floating = true;
@@ -1478,12 +1483,12 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
                     let is_tall_brace = w_px < 36.0 && h_est > 60.0;
                     if is_tall_brace {
                         inner.push_str(&format!(
-                            r#"<img src="{}" class="doc-float-img" style="left:{:.1}px;top:{:.1}px;width:{:.1}px;height:{:.1}px;object-fit:fill;z-index:{};" alt="วงเล็บ"/>"#,
+                            r#"<img data-img="{k}" src="{}" class="doc-float-img" style="left:{:.1}px;top:{:.1}px;width:{:.1}px;height:{:.1}px;object-fit:fill;z-index:{};" alt="วงเล็บ"/>"#,
                             url, left, (top * 0.2).max(0.0), w_px.max(12.0), (h_est * 0.68).clamp(44.0, 72.0), z
                         ));
                     } else {
                         inner.push_str(&format!(
-                            r#"<img src="{}" class="doc-float-img" style="left:{:.1}px;top:{:.1}px;width:{:.1}px;height:auto;z-index:{};" alt="ตราครุฑ/รูปภาพประกอบ"/>"#,
+                            r#"<img data-img="{k}" src="{}" class="doc-float-img" style="left:{:.1}px;top:{:.1}px;width:{:.1}px;height:auto;z-index:{};" alt="ตราครุฑ/รูปภาพประกอบ"/>"#,
                             url, left, top, w_px, z
                         ));
                     }
@@ -1491,7 +1496,7 @@ fn render_paragraph_html(p: &KeanParagraph, content_w_pt: f32) -> String {
                     any_visible_content = true;
                     cursor_x_pt += w_px * 0.75;
                     inner.push_str(&format!(
-                        r#"<img src="{}" style="width:{:.0}px;max-width:100%;height:auto;vertical-align:middle;" alt="รูปภาพในเอกสาร"/>"#,
+                        r#"<img data-img="{k}" src="{}" style="width:{:.0}px;max-width:100%;height:auto;vertical-align:middle;" alt="รูปภาพในเอกสาร"/>"#,
                         url, w_px
                     ));
                 }
@@ -1741,6 +1746,7 @@ fn new_empty_paragraph(idx: usize) -> KeanParagraph {
         source_index: None,
         source_unchanged: false,
         deleted_boxes: Vec::new(),
+        image_edits: Vec::new(),
     }
 }
 
@@ -1765,6 +1771,7 @@ fn new_empty_run() -> KeanRun {
         image_offset_y_px: None,
         image_behind_doc: false,
         image_rel_h: None,
+        image_wrap: None,
         strike: false,
         highlight: None,
         vert_align: None,

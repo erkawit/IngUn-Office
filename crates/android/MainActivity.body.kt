@@ -32,5 +32,9 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(IngUnFontsBridge(this), "IngUnAndroidFonts")
     // Printing and "Save as PDF" through the phone's print screen (IngUnPrint.kt).
     webView.addJavascriptInterface(IngUnPrintBridge(this, webView), "IngUnAndroidPrint")
+    // IngUn Office installs the other apps' updates (IngUnUpdate.kt).
+    if (packageName.endsWith(".office")) {
+      webView.addJavascriptInterface(IngUnUpdateBridge(this), "IngUnAndroidUpdate")
+    }
   }
 }

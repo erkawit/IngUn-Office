@@ -1,4 +1,5 @@
 mod commands;
+mod updater;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -23,6 +24,9 @@ pub fn run() {
             commands::office_apply_install_selection,
             commands::office_get_install_state,
             commands::office_check_updates,
+            updater::office_update_plan,
+            updater::office_update_download,
+            updater::office_update_install,
             commands::office_submit_feedback,
         ])
         .run(context)

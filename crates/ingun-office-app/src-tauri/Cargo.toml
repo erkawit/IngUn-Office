@@ -20,6 +20,8 @@ serde.workspace = true
 serde_json.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 chrono.workspace = true
+# Checks each downloaded update against the SHA-256 that GitHub lists for the file.
+sha2 = "0.10"
 
 # The installer's own screens (desktop only).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
