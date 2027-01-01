@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Word Processor
+GenericName[th]=โปรแกรมเอกสารภาษาไทย
+Comment=Thai document editor with correct word breaks and Word files
+Comment[th]=เขียนเอกสารภาษาไทย ตัดคำถูกต้อง จัดกระจายแบบไทย และเปิดไฟล์ Word
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=document;word;docx;thai;เอกสาร;เวิร์ด;พิมพ์;
+StartupNotify=true
+StartupWMClass={{exec}}

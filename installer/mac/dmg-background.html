@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- Source of dmg-<app>.png (660x460) and dmg-<app>@2x.png, the backgrounds of
+     the macOS disk images: a picture of this page at 1x and 2x, per app
+     (?app=kean&color=%232b579a). The app's icon sits at 180,170 and the
+     Applications folder at 480,170 (tauri.conf.json > bundle > macOS > dmg). -->
+<html lang="th"><meta charset="utf-8">
+<style>
+  @font-face { font-family: Sarabun; src: local("Sarabun"), local("Sarabun-Regular"); }
+  html, body { margin: 0; }
+  body { width: 660px; height: 460px; box-sizing: border-box; background: #f3f6fc; border-top: 8px solid var(--c); font: 14px/1.5 Sarabun, "Noto Sans Thai", sans-serif; color: #0f1733; text-align: center; position: relative; overflow: hidden; }
+  body::before { content: ""; position: absolute; left: 50%; top: 162px; width: 160px; height: 0; margin-left: -80px; border-top: 3px dashed color-mix(in srgb, var(--c) 45%, transparent); }
+  body::after { content: ""; position: absolute; left: 50%; top: 155px; margin-left: 76px; border: 9px solid transparent; border-left: 13px solid color-mix(in srgb, var(--c) 70%, transparent); }
+  div { position: absolute; left: 0; right: 0; }
+  .do { top: 270px; font-size: 21px; font-weight: 700; }
+  .do span { display: block; font-size: 14px; font-weight: 400; color: #4d5875; }
+  .help { top: 336px; left: 64px; right: 64px; padding: 12px 16px; background: #fff; border: 1px solid #dbe3f1; border-radius: 12px; font-size: 13.5px; }
+  .help b { font-weight: 700; color: var(--c); }
+  .help span { display: block; font-size: 12px; color: #4d5875; margin-top: 3px; }
+</style>
+<div class="do">ดับเบิลคลิกเพื่อติดตั้ง หรือลากไปไว้ที่ Applications<span>Double-click to install, or drag to Applications</span></div>
+<div class="help">ถ้า Mac ไม่ยอมเปิด: <b>การตั้งค่าระบบ › ความเป็นส่วนตัวและความปลอดภัย</b><br>เลื่อนลงแล้วกด <b>Open Anyway</b>
+  <span>If your Mac blocks it: System Settings › Privacy &amp; Security › Open Anyway</span></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.body.style.setProperty('--c', q.get('color') || '#2b579a');
+  if (q.get('zoom')) document.documentElement.style.zoom = q.get('zoom');
+  window.__testResult = { ok: true };
+</script>
+</html>

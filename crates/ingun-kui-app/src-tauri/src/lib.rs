@@ -2,6 +2,12 @@ mod commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Started as its own installer: show the installer screens instead.
+    #[cfg(desktop)]
+    if let Some(setup) = ingun_setup::Setup::requested(&context.package_info().name) {
+        return ingun_setup::run(setup, context, "kui");
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::suite_fonts_list,
@@ -17,6 +23,6 @@ pub fn run() {
             commands::thai_segment,
             commands::legacy_inspect_base64,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running IngUn Kui");
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centers show about the app (AppStream). -->
+<component type="desktop-application">
+  <id>com.ingunsofttech.kean</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>IngUn Kean</name>
+  <summary>Thai document editor with correct word breaks and Word files</summary>
+  <summary xml:lang="th">เขียนเอกสารภาษาไทย ตัดคำถูกต้อง และเปิดไฟล์ Word</summary>
+  <description>
+    <p>IngUn Kean writes Thai documents with correct word breaks and Thai distributed alignment, and opens and saves Microsoft Word (.docx) files.</p>
+    <p xml:lang="th">IngUn Kean (เขียน) เป็นโปรแกรมเอกสารภาษาไทย ตัดคำไทยถูกต้อง จัดกระจายแบบไทย มีกล่องข้อความและตาราง และเปิด-บันทึกไฟล์ Microsoft Word (.docx) ได้</p>
+  </description>
+  <launchable type="desktop-id">IngUn Kean.desktop</launchable>
+  <icon type="stock">ingun-kean</icon>
+  <developer id="com.ingunsofttech"><name>IngUn Soft Tech</name></developer>
+  <url type="homepage">https://ingun-office.vercel.app/</url>
+  <url type="bugtracker">https://github.com/erkawit/IngUn-Office/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

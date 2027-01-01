@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centers show about the app (AppStream). -->
+<component type="desktop-application">
+  <id>com.ingunsofttech.kid</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>IngUn Kid</name>
+  <summary>Thai spreadsheets and database with Excel files</summary>
+  <summary xml:lang="th">ตารางคำนวณและฐานข้อมูลภาษาไทย เปิดไฟล์ Excel ได้</summary>
+  <description>
+    <p>IngUn Kid makes tables, formulas, sorting and a built-in SQL database for Thai data, and opens and saves Microsoft Excel (.xlsx) files.</p>
+    <p xml:lang="th">IngUn Kid (คิด) เป็นโปรแกรมตารางคำนวณและฐานข้อมูล มีสูตรคำนวณ เรียงลำดับข้อมูล ค้นข้อมูลด้วย SQL และเปิด-บันทึกไฟล์ Microsoft Excel (.xlsx) ได้</p>
+  </description>
+  <launchable type="desktop-id">IngUn Kid.desktop</launchable>
+  <icon type="stock">ingun-kid</icon>
+  <developer id="com.ingunsofttech"><name>IngUn Soft Tech</name></developer>
+  <url type="homepage">https://ingun-office.vercel.app/</url>
+  <url type="bugtracker">https://github.com/erkawit/IngUn-Office/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

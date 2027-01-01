@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "The installer screens: they follow the progress of the installation",
+  "windows": ["setup"],
+  "platforms": ["windows", "macOS", "linux"],
+  "permissions": ["core:event:default"]
+}

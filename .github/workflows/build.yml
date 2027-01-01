@@ -34,8 +34,8 @@ jobs:
       matrix:
         os:
           - { label: Windows, runner: windows-latest, bundles: nsis, target: "" }
-          - { label: macOS, runner: macos-latest, bundles: app, target: universal-apple-darwin }
-          - { label: Linux, runner: ubuntu-22.04, bundles: "deb,appimage", target: "" }
+          - { label: macOS, runner: macos-latest, bundles: "app,dmg", target: universal-apple-darwin }
+          - { label: Linux, runner: ubuntu-22.04, bundles: "deb,rpm,appimage", target: "" }
         app:
           - { id: kean, name: IngUn Kean }
           - { id: kid, name: IngUn Kid }
@@ -54,6 +54,12 @@ jobs:
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
+      # The disk image background in both sizes, so it stays sharp on Retina
+      # screens (tiffutil comes with macOS).
+      - name: Disk image background
+        if: runner.os == 'macOS'
+        run: tiffutil -cathidpicheck "installer/mac/dmg-${{ matrix.app.id }}.png" "installer/mac/dmg-${{ matrix.app.id }}@2x.png" -out "installer/mac/dmg-${{ matrix.app.id }}.tiff"
+
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -66,6 +72,9 @@ jobs:
       - name: Build ${{ matrix.app.name }}
         shell: bash
         working-directory: crates/ingun-${{ matrix.app.id }}-app/src-tauri
+        env:
+          # Lay out the disk image window with its background on CI too.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: |
           # The cached target folder still holds installers from older
           # versions; clear them so only this build's files are collected.
@@ -83,8 +92,9 @@ jobs:
           if [ -n "${{ matrix.os.target }}" ]; then dir="target/${{ matrix.os.target }}/release/bundle"; else dir="target/release/bundle"; fi
           case "${{ runner.os }}" in
             Windows) cp "$dir"/nsis/*.exe "$out"/ ;;
-            Linux)   cp "$dir"/deb/*.deb "$dir"/appimage/*.AppImage "$out"/ ;;
-            macOS)   for app in "$dir"/macos/*.app; do ditto -c -k --keepParent "$app" "$out/$(basename "$app").zip"; done ;;
+            Linux)   cp "$dir"/deb/*.deb "$dir"/rpm/*.rpm "$dir"/appimage/*.AppImage "$out"/ ;;
+            macOS)   cp "$dir"/dmg/*.dmg "$out"/
+                     for app in "$dir"/macos/*.app; do ditto -c -k --keepParent "$app" "$out/$(basename "$app").zip"; done ;;
           esac
           ls -la "$out"
 
@@ -276,9 +286,11 @@ jobs:
           for id in kean kid kui office; do
             App="$(tr '[:lower:]' '[:upper:]' <<< "${id:0:1}")${id:1}"
             cp artifacts/Windows-$id/*.exe        "out/IngUn-$App-Windows-x64-Setup.exe"
+            cp artifacts/macOS-$id/*.dmg          "out/IngUn-$App-macOS-universal.dmg"
             cp artifacts/macOS-$id/*.zip          "out/IngUn-$App-macOS-universal.zip"
             cp artifacts/Linux-$id/*.AppImage     "out/IngUn-$App-Linux-x86_64.AppImage"
             cp artifacts/Linux-$id/*.deb          "out/IngUn-$App-Linux-amd64.deb"
+            cp artifacts/Linux-$id/*.rpm          "out/IngUn-$App-Linux-x86_64.rpm"
             cp artifacts/Android-$id/*.apk        "out/IngUn-$App-Android-arm64.apk"
           done
           cp artifacts/Web-*/IngUn-Web-* out/
@@ -301,9 +313,9 @@ jobs:
 
           Every app downloads on its own: IngUn Kean (Word), IngUn Kid (Excel), IngUn Kui (PowerPoint) and IngUn Office (opens the apps you installed).
 
-          - Windows: run the -Setup.exe. If "Windows protected your PC" appears, choose More info, then Run anyway.
-          - macOS: unzip, drag the app to Applications, then right-click it and choose Open the first time.
-          - Linux: make the .AppImage executable (chmod +x) and run it, or install the .deb.
+          - Windows: run the -Setup.exe and press Install. If "Windows protected your PC" appears, choose More info, then Run anyway. Run it with /CLASSIC for the classic setup pages, or /S to install without a window.
+          - macOS: open the .dmg and double-click the app to install it (or drag it to Applications). If your Mac blocks it, open System Settings > Privacy & Security and choose Open Anyway. The .zip holds the same app.
+          - Linux: install the .deb (Ubuntu, Debian) or the .rpm (Fedora, openSUSE), or make the .AppImage executable (chmod +x) and run it.
           - Android: install the .apk (arm64). These test builds use a temporary signing key, so remove an older test build before installing a newer one.
           - Web version: unpack IngUn-Web for your system, run ingun-server and open http://localhost:8787/kean/
 

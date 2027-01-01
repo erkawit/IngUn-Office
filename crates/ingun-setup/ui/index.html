@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- The installer's screens, shared by the IngUn apps. Source:
+     crates/ingun-setup/ui, copied into each app's ui/setup folder by
+     crates/ingun-setup/sync-ui.sh. Opened in a browser, it shows a preview:
+     index.html?app=kid&step=options -->
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=920, height=580">
+<title>IngUn Setup</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main id="setup">
+  <section class="side">
+    <header>
+      <img class="logo" src="icon.png" alt="" width="60" height="60">
+      <div>
+        <h1><span id="name">IngUn</span> <small id="ver"></small></h1>
+        <p id="kind" class="soft"></p>
+      </div>
+    </header>
+    <p id="lead" class="lead soft"></p>
+    <div class="body">
+      <ul id="features" class="features" role="list"></ul>
+      <form id="options" class="options" hidden>
+        <label class="label" for="folder" data-t="where"></label>
+        <div class="row">
+          <input id="folder" type="text" spellcheck="false" autocomplete="off">
+          <button type="button" id="change" class="quiet" data-t="change"></button>
+        </div>
+        <label class="check"><input id="shortcut" type="checkbox" checked><span data-t="shortcut"></span></label>
+        <p class="note soft" data-t="forMe"></p>
+      </form>
+    </div>
+    <footer id="footer">
+      <div class="step" data-step="welcome">
+        <button class="main" id="go"></button>
+        <button class="quiet" id="more" data-t="options"></button>
+      </div>
+      <div class="step" data-step="options">
+        <button class="main" id="go2"></button>
+        <button class="quiet" id="back" data-t="back"></button>
+      </div>
+      <div class="step working" data-step="working">
+        <div class="bar-head"><b data-t="installing"></b><span id="pct">0%</span></div>
+        <div class="bar"><i id="bar"></i></div>
+      </div>
+      <div class="step" data-step="done">
+        <button class="main" id="launch"></button>
+        <button class="quiet" id="close" data-t="close"></button>
+      </div>
+      <div class="step failed" data-step="failed">
+        <div class="why"><b data-t="failed"></b><span id="error"></span></div>
+        <button class="quiet" id="retry" data-t="retry"></button>
+      </div>
+    </footer>
+  </section>
+  <section class="stage" aria-hidden="true">
+    <div class="win" id="win">
+      <div class="win-head"><img src="icon.png" alt="" width="20" height="20"><b id="sceneTitle"></b></div>
+      <div class="win-body" id="scene"></div>
+    </div>
+    <div class="ready" id="ready">
+      <img src="icon.png" alt="" width="190" height="190">
+      <b data-t="ready"></b>
+    </div>
+  </section>
+  <div class="drag" id="drag"></div>
+  <div class="corner" id="corner">
+    <button id="min" data-tip="minimize"><svg viewBox="0 0 16 16"><path d="M3 8.5h10"/></svg></button>
+    <button id="x" data-tip="close"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

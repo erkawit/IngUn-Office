@@ -1,0 +1,22 @@
+[package]
+name = "ingun-setup"
+description = "The installer screens shared by the IngUn apps on Windows and macOS"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+
+# The folder picker of the options screen, from Microsoft's own bindings,
+# which Tauri already builds on Windows.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }

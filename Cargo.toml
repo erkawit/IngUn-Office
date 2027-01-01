@@ -5,6 +5,7 @@ members = [
     "crates/ingun-core",
     "crates/ingun-kid-engine",
     "crates/ingun-server",
+    "crates/ingun-setup",
     "crates/ingun-kean-app/src-tauri",
     "crates/ingun-kid-app/src-tauri",
     "crates/ingun-kui-app/src-tauri",
@@ -12,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 authors = ["IngUn Soft Tech <contact@ingunsofttech.com>"]
 license = "MIT OR Apache-2.0"
