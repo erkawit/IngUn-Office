@@ -4,10 +4,26 @@
 // IngUn Office keeps imported fonts in one folder of the user's application data. On
 // start each app reads them from there (through its own Rust side, never the network)
 // and registers them with the CSS Font Loading API, so a document that uses them shows
-// with the right letter widths. Android and the web have no shared folder; there the
-// apps keep their own imported fonts.
+// with the right letter widths. On Android IngUn Office keeps the fonts and lends them,
+// read-only, to the three apps (crates/android/IngUnFonts.kt, window.IngUnAndroidFonts).
+// The web has no shared fonts; there each app keeps its own imported fonts.
 (function () {
   const invoke = window.__TAURI__?.core?.invoke;
+  const android = window.IngUnAndroidFonts;
+  async function listShared() {
+    if (android) {
+      try { const v = JSON.parse(android.list()); return Array.isArray(v) ? v : []; } catch { return []; }
+    }
+    return invoke('suite_fonts_list');
+  }
+  async function readShared(file) {
+    if (android) {
+      const v = JSON.parse(android.read(file));
+      if (v.error) throw new Error(v.error);
+      return v.data;
+    }
+    return invoke('suite_font_read', { file });
+  }
   function readFontInfo(buf, fileName) {
     const fallbackFamily = fileName.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[-_ ]?(bold|italic|bolditalic|regular)$/i, '').trim();
     const info = { family: fallbackFamily, weight: /bold/i.test(fileName) ? '700' : '400', style: /italic/i.test(fileName) ? 'italic' : 'normal' };
@@ -61,12 +77,12 @@
   const families = new Set();
   const fonts = [];
   async function load() {
-    if (!invoke || !window.FontFace || !document.fonts) return fonts;
+    if ((!invoke && !android) || !window.FontFace || !document.fonts) return fonts;
     let list = [];
-    try { list = await invoke('suite_fonts_list'); } catch { return fonts; }
+    try { list = await listShared(); } catch { return fonts; }
     for (const f of list) {
       try {
-        const b64 = await invoke('suite_font_read', { file: f.file });
+        const b64 = await readShared(f.file);
         const bin = atob(b64);
         const buf = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
