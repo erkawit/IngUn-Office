@@ -1,0 +1,99 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    },
+    {
+      "source": "/manual/(.*)\\.docx",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment"
+        }
+      ]
+    },
+    {
+      "source": "/manual/(.*)\\.pdf",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/pdf"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/manual/data.json",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/dacf65d9778a5b8c6a347bc4a36a4e0d61f7b458/website/manual/manual-data.json"
+    },
+    {
+      "source": "/manual/page.txt",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/dacf65d9778a5b8c6a347bc4a36a4e0d61f7b458/website/manual/view.html"
+    },
+    {
+      "source": "/manual/kean",
+      "destination": "/manual/view"
+    },
+    {
+      "source": "/manual/kid",
+      "destination": "/manual/view"
+    },
+    {
+      "source": "/manual/kui",
+      "destination": "/manual/view"
+    },
+    {
+      "source": "/manual/all",
+      "destination": "/manual/view"
+    },
+    {
+      "source": "/manual/:name.pdf",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/dacf65d9778a5b8c6a347bc4a36a4e0d61f7b458/website/manual/:name.pdf"
+    },
+    {
+      "source": "/manual/:name.docx",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/dacf65d9778a5b8c6a347bc4a36a4e0d61f7b458/website/manual/:name.docx"
+    },
+    {
+      "source": "/img/kean.svg",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/8b5776260d32ef6c57ad338e060e020ef8e84c36/website/img/kean-icon.png"
+    },
+    {
+      "source": "/img/kid.svg",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/8b5776260d32ef6c57ad338e060e020ef8e84c36/website/img/kid-icon.png"
+    },
+    {
+      "source": "/img/kui.svg",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/8b5776260d32ef6c57ad338e060e020ef8e84c36/website/img/kui-icon.png"
+    },
+    {
+      "source": "/img/logo.svg",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/8b5776260d32ef6c57ad338e060e020ef8e84c36/website/img/logo-icon.png"
+    },
+    {
+      "source": "/img/:name.png",
+      "destination": "https://raw.githubusercontent.com/erkawit/IngUn-Office/8b5776260d32ef6c57ad338e060e020ef8e84c36/website/img/:name.png"
+    }
+  ]
+}
