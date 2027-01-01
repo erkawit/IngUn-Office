@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=App Center
+GenericName[th]=ศูนย์รวมโปรแกรม IngUn
+Comment=Install, open and update the IngUn apps
+Comment[th]=ติดตั้ง เปิด และอัปเดตโปรแกรม IngUn พร้อมฟอนต์และคู่มือ
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=Office;Utility;
+Keywords=office;update;fonts;thai;ออฟฟิศ;อัปเดต;ฟอนต์;
+StartupNotify=true
+StartupWMClass={{exec}}

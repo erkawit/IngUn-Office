@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Spreadsheet
+GenericName[th]=โปรแกรมตารางคำนวณและฐานข้อมูล
+Comment=Thai spreadsheets and database with Excel files
+Comment[th]=ทำตาราง คิดเลข เรียงข้อมูล และเปิดไฟล์ Excel
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=Office;Spreadsheet;
+Keywords=spreadsheet;excel;xlsx;sql;thai;ตาราง;คำนวณ;
+StartupNotify=true
+StartupWMClass={{exec}}

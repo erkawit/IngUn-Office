@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Presentation
+GenericName[th]=โปรแกรมสไลด์และแก้ไข PDF
+Comment=Slides, design and PDF text editing
+Comment[th]=ทำสไลด์นำเสนอ ออกแบบงาน และแก้ไขข้อความใน PDF
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=Office;Presentation;
+Keywords=slides;presentation;powerpoint;pptx;pdf;thai;สไลด์;นำเสนอ;
+StartupNotify=true
+StartupWMClass={{exec}}

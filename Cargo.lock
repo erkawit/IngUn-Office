@@ -1747,7 +1747,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1762,10 +1762,11 @@ dependencies = [
 
 [[package]]
 name = "ingun-kean"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
+ "ingun-setup",
  "ingun-thai",
  "serde",
  "serde_json",
@@ -1775,11 +1776,12 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
  "ingun-kid-engine",
+ "ingun-setup",
  "ingun-thai",
  "serde",
  "serde_json",
@@ -1789,17 +1791,18 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid-engine"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ingun-kui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
+ "ingun-setup",
  "ingun-thai",
  "serde",
  "serde_json",
@@ -1809,10 +1812,11 @@ dependencies = [
 
 [[package]]
 name = "ingun-office"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "ingun-core",
+ "ingun-setup",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -1822,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-server"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -1840,8 +1844,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingun-setup"
+version = "0.1.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "windows",
+]
+
+[[package]]
 name = "ingun-thai"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "icu_segmenter",
  "serde",
