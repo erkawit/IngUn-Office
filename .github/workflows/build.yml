@@ -143,6 +143,11 @@ jobs:
           # The runner image ships the Android SDK and NDK.
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cargo tauri android init --ci
+          # The generated project starts with Tauri's sample icons; use the app's own.
+          res=gen/android/app/src/main/res
+          find "$res" -path '*/mipmap-*' -name 'ic_launcher*' -delete
+          cp -R icons/android/. "$res"/
+          ls "$res"/mipmap-anydpi-v26 "$res"/mipmap-xxxhdpi
           cargo tauri android build --apk --target aarch64 --ci
 
       - name: Sign the APK for testing

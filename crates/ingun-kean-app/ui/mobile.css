@@ -1,0 +1,134 @@
+/* Phone layout for IngUn Kean, Kid, Kui and Office.
+   The same file is in each app's ui folder; rules for another app's parts
+   simply match nothing. Desktop screens are unchanged: everything here is
+   inside the phone-width media query. */
+
+html { -webkit-text-size-adjust: 100%; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.start-screen, .office-shell, .excel-shell, .ppt-shell, .updater-shell { height: 100vh; height: 100dvh; }
+
+@media (max-width: 760px) {
+  /* ---------- Start screen (Kean, Kid, Kui) ---------- */
+  .start-screen { flex-direction: column; }
+  .start-sidebar {
+    width: auto; flex-direction: row; align-items: center; gap: 4px;
+    padding: 8px 10px; overflow-x: auto; scrollbar-width: none;
+  }
+  .start-sidebar::-webkit-scrollbar { display: none; }
+  .start-brand { padding: 0 8px 0 2px; font-size: 15px; white-space: nowrap; }
+  .start-brand img { width: 32px; height: 32px; }
+  .start-nav, .start-nav-bottom { flex-direction: row; flex: none; gap: 2px; border: 0; padding: 0; }
+  .snav-btn, .snav-btn.sm {
+    width: auto; white-space: nowrap; padding: 9px 12px; border-radius: 999px; font-size: 13.5px; min-height: 40px;
+  }
+  .snav-btn.active { border-left: 0; padding-left: 12px; }
+  .start-main { padding: 14px 14px 32px; }
+  .start-topbar { flex-wrap: wrap; gap: 8px; }
+  .start-greeting { font-size: 24px; margin-bottom: 14px; }
+  .tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .tpl-thumb { max-height: none; }
+  .recent-tabs { flex-wrap: wrap; gap: 8px; }
+  .rec-row { padding: 12px 6px; }
+  .rec-right { display: none; }
+
+  /* ---------- Title bar ---------- */
+  .titlebar { height: auto; min-height: 48px; padding: 4px 6px; gap: 4px; flex-wrap: nowrap; }
+  .tb-left, .tb-right { flex-shrink: 0; gap: 2px; }
+  .tb-center { flex: 1; min-width: 0; }
+  .app-logo { width: 30px; height: 30px; }
+  .autosave-wrap, .saved-dot, .saved-pill, .tb-signin-btn, #btnPrint, #btnRecalc { display: none !important; }
+  .qat { margin-left: 0; }
+  .qat-btn { width: 36px; height: 36px; font-size: 15px; }
+  .doc-title-input, .wb-title-input, .deck-title-input {
+    width: 100%; max-width: none; min-width: 0; font-size: 14px; padding: 6px; text-overflow: ellipsis;
+  }
+  .tb-pill-btn { padding: 8px 9px; font-size: 12.5px; white-space: nowrap; }
+  /* The open button keeps its icon only; the export button keeps its words. */
+  #btnOpenFile { font-size: 0; padding: 6px 9px; }
+  #btnOpenFile::before { content: "📂"; font-size: 16px; }
+
+  /* ---------- Ribbon: swipe sideways ---------- */
+  .ribbon-tabs {
+    height: 42px; align-items: stretch; padding: 0 4px; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .ribbon-tabs::-webkit-scrollbar, .ribbon-body::-webkit-scrollbar { display: none; }
+  .rtab { padding: 8px 12px; font-size: 14px; flex-shrink: 0; }
+  .tellme-wrap { display: none; }
+  .rtab-action { height: 32px; align-self: center; margin: 0 0 0 6px; font-size: 12.5px; flex-shrink: 0; }
+  .ribbon-body {
+    height: auto; max-height: 140px; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  }
+  .rpanel { padding: 6px 4px 2px; }
+  .rgroup { padding: 0 8px; }
+  .rg-row { gap: 4px; }
+  .rbtn-ico { min-width: 36px; height: 36px; font-size: 14px; }
+  .rbtn-sm { padding: 5px 8px; font-size: 13px; }
+  .rbtn-big { min-width: 58px; height: 66px; }
+  .rbtn-chip, .rselect, .size-input, .color-btn { height: 34px; font-size: 13px; }
+  .rselect.wide { width: 132px; }
+  .rg-label { font-size: 10.5px; }
+
+  /* ---------- Rulers take too much room on a phone ---------- */
+  .top-ruler-row, .ruler-v-wrap, .ruler-guide-v, .ruler-guide-h { display: none !important; }
+
+  /* ---------- Side panels open as a sheet from the bottom ---------- */
+  .nav-pane:not(.collapsed), .orst-pane:not(.collapsed), .comment-pane:not(.collapsed) {
+    position: fixed; left: 0; right: 0; bottom: 0; width: auto !important; height: 58vh; z-index: 80;
+    border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,0.25); background: #fff;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pane-close { font-size: 18px; padding: 8px; }
+
+  /* ---------- Kean: the page fits the screen width ---------- */
+  .canvas-area { overflow-x: hidden; padding-bottom: 24px; }
+  .pages-container { padding: 12px 8px; gap: 14px; }
+  .import-banner { width: calc(100% - 16px); flex-wrap: wrap; }
+
+  /* ---------- Kid: formula bar and sheet ---------- */
+  .formula-bar { gap: 4px; padding: 4px 6px; }
+  .formula-input { font-size: 15px; min-height: 36px; }
+  .sheet-tabs { overflow-x: auto; }
+
+  /* ---------- Kui: slides strip under the slide ---------- */
+  .ppt-shell .workspace { flex-direction: column; }
+  .thumb-pane {
+    order: 2; width: auto; height: 96px; flex-direction: row; align-items: stretch;
+    border-right: 0; border-top: 1px solid #d2d0ce; padding: 8px; overflow-x: auto; overflow-y: hidden;
+  }
+  .thumb-list { flex-direction: row; flex: none; gap: 8px; }
+  .thumb-card { width: 128px; flex-shrink: 0; }
+  .thumb-add { flex-shrink: 0; width: 84px; font-size: 12.5px; }
+  .slide-wrap { padding: 10px 8px; align-items: flex-start; }
+  .s-el { touch-action: none; }
+  .resize-handle { width: 22px; height: 22px; right: -11px; bottom: -11px; }
+  .notes-bar { height: 44px; }
+  .notes-bar input { font-size: 14px; }
+
+  /* ---------- Status bar ---------- */
+  .statusbar { height: 40px; padding: 0 8px; font-size: 12px; overflow: hidden; gap: 6px; }
+  .sb-left { overflow: hidden; min-width: 0; }
+  .sb-left > :nth-child(n+3), .sb-sep, .sb-view-btn { display: none; }
+  .sb-btn { width: 32px; height: 32px; font-size: 16px; }
+  #zoomRange { width: 92px; }
+
+  /* ---------- Dialogs ---------- */
+  .modal-box, .modal-box.wide { width: 96vw; max-height: 90vh; }
+  .modal-body { max-height: 70vh; }
+  .btn { min-height: 38px; }
+  .tbl-picker-pop { left: 50% !important; transform: translateX(-50%); }
+  .toast { bottom: calc(52px + env(safe-area-inset-bottom)); max-width: 92vw; }
+
+  /* ---------- IngUn Office home ---------- */
+  .hdr { flex-wrap: wrap; padding: 12px 14px; gap: 10px; }
+  .brand { min-width: 0; }
+  .brand-logo { width: 42px; height: 42px; }
+  .brand h1 { font-size: 18px; }
+  .brand p { font-size: 12px; }
+  .hdr-right { width: 100%; justify-content: space-between; }
+  .tabs { padding: 0 6px; overflow-x: auto; scrollbar-width: none; }
+  .tab { padding: 12px 10px; white-space: nowrap; flex-shrink: 0; font-size: 13.5px; }
+  .content { padding: 14px 12px; }
+  .app-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}

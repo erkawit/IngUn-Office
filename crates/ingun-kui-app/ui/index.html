@@ -2,11 +2,12 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <title>IngUn Kui (คุย) — สไลด์ ออกแบบ &amp; แก้ไข PDF</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="mobile.css" />
 </head>
 <body>
   <!-- ================================================================
@@ -317,7 +318,7 @@
       </div>
       <div class="sb-right">
         <button class="sb-btn" id="btnZoomOut" title="ย่อสไลด์ (⌘- / Ctrl+-)">−</button>
-        <input type="range" id="zoomRange" min="50" max="150" value="100" title="แถบเลื่อนย่อ/ขยายสไลด์" />
+        <input type="range" id="zoomRange" min="25" max="150" value="100" title="แถบเลื่อนย่อ/ขยายสไลด์" />
         <button class="sb-btn" id="btnZoomIn" title="ขยายสไลด์ (⌘+ / Ctrl++)">+</button>
         <span id="sbZoom">100%</span>
       </div>
@@ -348,5 +349,6 @@
   <div class="office-tooltip" id="officeTooltip" hidden></div>
   <div class="toast" id="toast" hidden></div>
   <script src="app.js"></script>
+  <script src="mobile.js"></script>
 </body>
 </html>
