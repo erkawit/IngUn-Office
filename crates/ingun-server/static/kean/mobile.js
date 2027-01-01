@@ -173,5 +173,19 @@
     setFolded(saved === '1');
   }
 
+  // ---- Show the installed version on the start screen (apps only) -----------
+  const appApi = window.__TAURI__ && window.__TAURI__.app;
+  const startBottom = document.querySelector('.start-nav-bottom');
+  if (appApi && appApi.getVersion && startBottom) {
+    Promise.all([appApi.getName ? appApi.getName() : Promise.resolve(''), appApi.getVersion()])
+      .then(([name, version]) => {
+        const tag = document.createElement('div');
+        tag.className = 'app-version';
+        tag.textContent = `${name || 'IngUn'} v${version}`;
+        startBottom.appendChild(tag);
+      })
+      .catch(() => { /* version not available */ });
+  }
+
   fit();
 })();

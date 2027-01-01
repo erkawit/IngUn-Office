@@ -173,14 +173,71 @@ pub fn office_apply_install_selection(
 
 #[tauri::command]
 pub async fn office_check_updates(server_url: String) -> Result<Value, String> {
-    let base = server_url.trim_end_matches('/');
-    let url = format!("{}/api/updates/latest?current={}", base, SUITE_VERSION);
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(6))
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent(concat!("IngUn-Office-Updater/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())?;
-    let res = client.get(&url).send().await.map_err(|e| e.to_string())?;
-    res.json::<Value>().await.map_err(|e| e.to_string())
+
+    // A self-hosted IngUn server answers /api/updates/latest. The public website is
+    // static and has no such API, so then the answer comes from the GitHub release.
+    let base = server_url.trim_end_matches('/');
+    if !base.is_empty() {
+        let url = format!("{}/api/updates/latest?current={}", base, SUITE_VERSION);
+        if let Ok(res) = client.get(&url).send().await {
+            if res.status().is_success() {
+                if let Ok(v) = res.json::<Value>().await {
+                    if v.get("latest_version").is_some() {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
+    }
+
+    let rel: Value = client
+        .get("https://api.github.com/repos/erkawit/IngUn-Office/releases/latest")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    let latest = rel["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
+    Ok(json!({
+        "current_version": SUITE_VERSION,
+        "latest_version": latest,
+        "has_update": is_newer(&latest, SUITE_VERSION),
+        "notes": rel["name"].as_str().unwrap_or(""),
+        "published_at": rel["published_at"].as_str().unwrap_or(""),
+    }))
+}
+
+/// True when dotted version `a` is newer than `b` ("0.1.10" > "0.1.9").
+fn is_newer(a: &str, b: &str) -> bool {
+    let parse = |v: &str| v.split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (pa, pb) = (parse(a), parse(b));
+    for i in 0..pa.len().max(pb.len()) {
+        let (x, y) = (pa.get(i).copied().unwrap_or(0), pb.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn newer_versions() {
+        assert!(super::is_newer("0.1.10", "0.1.9"));
+        assert!(super::is_newer("0.2.0", "0.1.9"));
+        assert!(!super::is_newer("0.1.3", "0.1.3"));
+        assert!(!super::is_newer("", "0.1.3"));
+    }
 }
 
 #[tauri::command]
