@@ -148,6 +148,12 @@ jobs:
           find "$res" -path '*/mipmap-*' -name 'ic_launcher*' -delete
           cp -R icons/android/. "$res"/
           ls "$res"/mipmap-anydpi-v26 "$res"/mipmap-xxxhdpi
+          # Keep the app below the status bar and above the keyboard: swap in
+          # IngUn's MainActivity body, keeping the generated package line.
+          act=$(find gen/android/app/src/main -name MainActivity.kt)
+          { grep -m1 '^package ' "$act"; cat ../../android/MainActivity.body.kt; } > "$act.new"
+          mv "$act.new" "$act"
+          cat "$act"
           cargo tauri android build --apk --target aarch64 --ci
 
       - name: Sign the APK for testing
