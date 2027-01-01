@@ -7,6 +7,9 @@ html { -webkit-text-size-adjust: 100%; }
 body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .start-screen, .office-shell, .excel-shell, .ppt-shell, .updater-shell { height: 100vh; height: 100dvh; }
 
+/* Installed version under the start menu. */
+.app-version { font-size: 12px; opacity: .7; padding: 8px 16px 4px; }
+
 /* Ribbon folded by a double click on a tab, as in Microsoft Office. */
 .ribbon-tabs { position: relative; }
 .ribbon-pin {

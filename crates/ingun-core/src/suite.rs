@@ -1,7 +1,8 @@
 use crate::formats::AppId;
 use serde::{Deserialize, Serialize};
 
-pub const SUITE_VERSION: &str = "0.1.0";
+/// The suite version, taken from the workspace version in Cargo.toml so it never goes stale.
+pub const SUITE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SINGLE_APP_PRICE_THB: u32 = 459;
 pub const BUNDLE_PRICE_THB: u32 = 1090;
 

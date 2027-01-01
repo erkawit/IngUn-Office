@@ -92,6 +92,10 @@ $('#btnApplyInstall').addEventListener('click', async () => {
   }
 });
 
+function escapeText(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 async function checkUpdates() {
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'updates'));
   $$('.pane').forEach((p) => p.classList.toggle('active', p.id === 'pane-updates'));
@@ -100,8 +104,8 @@ async function checkUpdates() {
   try {
     const res = await invoke('office_check_updates', { serverUrl });
     $('#updateBox').innerHTML = `
-      <h3>${res.has_update ? `🎉 มีเวอร์ชันใหม่: v${res.latest_version}` : `✅ เป็นเวอร์ชันล่าสุดแล้ว (v${res.current_version || '0.1.0'})`}</h3>
-      <p>${res.notes || 'ไม่พบหมายเหตุเพิ่มเติม'}</p>`;
+      <h3>${res.has_update ? `🎉 มีเวอร์ชันใหม่: v${escapeText(res.latest_version)}` : `✅ เป็นเวอร์ชันล่าสุดแล้ว (v${escapeText(res.current_version || '')})`}</h3>
+      <p>${res.has_update ? 'ดาวน์โหลดรุ่นใหม่ได้ที่ ingun-office.vercel.app' : escapeText(res.notes || '')}</p>`;
     showToast('ตรวจสอบอัปเดตเสร็จสิ้น');
   } catch (e) {
     showToast(`ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์อัปเดตได้ (${e})`);
@@ -115,7 +119,7 @@ $('#reportForm').addEventListener('submit', async (ev) => {
   const serverUrl = $('#serverUrl').value.trim();
   const payload = {
     app: $('#repApp').value,
-    version: '0.1.3',
+    version: '0.1.4',
     category: $('#repCat').value,
     author_name: $('#repName').value.trim(),
     contact_email: $('#repEmail').value.trim() || null,
