@@ -354,13 +354,24 @@
 
   let timer = null;
   let observer = null;
+  // While a finger is on the screen, or the user is selecting text, nothing is laid out
+  // again: moving letters under a finger makes the selection handles jump around.
+  let touching = 0;
+  let touchEndTimer = null;
+  let releaseAfterTouch = false;
+  const selecting = () => {
+    const sel = window.getSelection();
+    return !!(sel && sel.rangeCount && !sel.isCollapsed);
+  };
+  const busy = () => touching > 0 || selecting() || document.documentElement.classList.contains('pinching');
 
   const ThaiLayout = {
     /** Re-lays out every Thai-distributed paragraph (except the one being edited). */
     refresh(root = document) {
+      if (busy()) { ThaiLayout.schedule(700); return; }
       // Word boundaries for line breaking, in every paragraph (not while an input method
       // is composing a character).
-      if (!composing) root.querySelectorAll(HINT_SELECTOR).forEach((p) => hint(p));
+      if (!composing) root.querySelectorAll(HINT_SELECTOR).forEach((p) => { if (!containsCaret(p)) hint(p); });
       const ps = root.querySelectorAll(SELECTOR);
       // Undo first, measure all, then apply: one paragraph's change never affects another.
       ps.forEach((p) => { if (!containsCaret(p)) unwrap(p); });
@@ -386,14 +397,34 @@
       // alignment and every line is filled over all its characters, as Word does,
       // instead of the browser's justify which only widens the few spaces.
       document.documentElement.classList.add('tdj-on');
-      document.addEventListener('selectionchange', () => {
+      const releaseCaretParagraph = () => {
         const sel = window.getSelection();
-        const n = sel && sel.anchorNode;
+        if (!sel || !sel.isCollapsed) return; // selecting: leave the letters where they are
+        const n = sel.anchorNode;
         const el = n && (n.nodeType === 1 ? n : n.parentElement);
         const p = el && el.closest && el.closest(SELECTOR);
         if (p) ThaiLayout.release(p);
-        ThaiLayout.schedule(600);
+      };
+      document.addEventListener('selectionchange', () => {
+        if (touching > 0) releaseAfterTouch = true;
+        else releaseCaretParagraph();
+        ThaiLayout.schedule(selecting() ? 1500 : 600);
       });
+      document.addEventListener('touchstart', (e) => {
+        touching = e.touches.length;
+        clearTimeout(touchEndTimer);
+      }, { passive: true, capture: true });
+      const touchEnd = (e) => {
+        touching = e.touches.length;
+        if (touching) return;
+        clearTimeout(touchEndTimer);
+        // Android shows its selection handles a moment after the finger lifts.
+        touchEndTimer = setTimeout(() => {
+          if (releaseAfterTouch) { releaseAfterTouch = false; releaseCaretParagraph(); }
+        }, 350);
+      };
+      document.addEventListener('touchend', touchEnd, { passive: true, capture: true });
+      document.addEventListener('touchcancel', touchEnd, { passive: true, capture: true });
       document.addEventListener('input', () => ThaiLayout.schedule(700));
       document.addEventListener('compositionstart', () => { composing = true; });
       document.addEventListener('compositionend', () => { composing = false; ThaiLayout.schedule(400); });

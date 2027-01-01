@@ -637,6 +637,22 @@
     </div>
   </div>
 
+  <div class="modal" id="tbSizeModal" hidden>
+    <div class="modal-box">
+      <div class="modal-head"><h3>ขนาดและตำแหน่งกล่องข้อความ</h3><button class="pane-close" data-close="tbSizeModal">✕</button></div>
+      <div class="modal-body">
+        <p class="fm-hint">หน่วยเป็นเซนติเมตร ตำแหน่งนับจากมุมซ้ายบนของย่อหน้าที่กล่องผูกอยู่ เหมือนใน Word</p>
+        <div class="tb-grid">
+          <label>กว้าง <input id="tbW" class="size-input" type="number" step="0.1" min="0.5" /> ซม.</label>
+          <label>สูง <input id="tbH" class="size-input" type="number" step="0.1" min="0.3" /> ซม.</label>
+          <label>จากซ้าย <input id="tbX" class="size-input" type="number" step="0.1" /> ซม.</label>
+          <label>จากบน <input id="tbY" class="size-input" type="number" step="0.1" /> ซม.</label>
+        </div>
+        <div class="modal-actions"><button class="btn" data-close="tbSizeModal">ยกเลิก</button><button class="btn primary" id="tbSizeApply">ตกลง</button></div>
+      </div>
+    </div>
+  </div>
+
   <div class="ruler-guide-v" id="rulerGuideV" hidden></div>
   <div class="ruler-guide-h" id="rulerGuideH" hidden></div>
   <div class="office-tooltip" id="officeTooltip" hidden></div>
@@ -645,6 +661,8 @@
   <script src="kean-doc.js"></script>
   <script src="app.js"></script>
   <script src="office-tools.js"></script>
+  <script src="textbox-tools.js"></script>
+  <script src="suite-fonts.js"></script>
   <script src="mobile.js"></script>
 </body>
 </html>

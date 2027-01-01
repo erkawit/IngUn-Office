@@ -189,7 +189,7 @@
   }
 
   function fontStatus(family) {
-    const imported = [...loaded.values()].some((f) => f.family.replace(/["']/g, '') === family);
+    const imported = [...loaded.values()].some((f) => f.family.replace(/["']/g, '') === family) || !!window.IngUnSharedFonts?.families.has(family);
     if (imported) return { ok: true, text: 'นำเข้าแล้ว' };
     const has = window.ThaiLayout ? ThaiLayout.fontAvailable(family) : true;
     return has ? { ok: true, text: 'มีในเครื่อง' } : { ok: false, text: 'ไม่มีในเครื่อง ใช้แบบอักษรอื่นแทน บรรทัดอาจตัดไม่ตรงกับ Word' };
@@ -210,10 +210,14 @@
     const impRows = recs.length
       ? recs.map((r) => `<li><span class="fm-name" style="font-family:'${esc(r.family)}',sans-serif;font-weight:${r.weight};font-style:${r.style}">${esc(r.family)}</span><span class="fm-state">${r.weight === '700' ? 'หนา' : 'ปกติ'}${r.style === 'italic' ? ' เอียง' : ''} • ${esc(r.fileName)}</span><button class="rbtn-sm" data-font-del="${esc(r.id)}">ลบ</button></li>`).join('')
       : '<li>ยังไม่มี</li>';
+    const shared = window.IngUnSharedFonts ? await window.IngUnSharedFonts.ready : [];
+    const sharedRows = shared.length
+      ? `<h4>จาก IngUn Office</h4><ul class="fm-list">${shared.map((r) => `<li><span class="fm-name" style="font-family:'${esc(r.family)}',sans-serif;font-weight:${r.weight};font-style:${r.style}">${esc(r.family)}</span><span class="fm-state">${r.weight === '700' ? 'หนา' : 'ปกติ'}${r.style === 'italic' ? ' เอียง' : ''} • จัดการได้ในแอป IngUn Office</span></li>`).join('')}</ul>`
+      : '';
     box.innerHTML = `
       <p class="fm-hint">แบบอักษรที่ไม่มีในเครื่องจะแสดงด้วยแบบอักษรอื่นที่กว้างไม่เท่ากัน จุดตัดบรรทัดจึงต่างจาก Word นำเข้าไฟล์แบบอักษรตัวเดียวกับที่ใช้ใน Word (ปกติ หนา เอียง หนาเอียง) เพื่อให้ตรงกัน ไฟล์เก็บไว้ในเครื่องนี้เท่านั้น</p>
       <h4>แบบอักษรในเอกสารนี้</h4><ul class="fm-list">${docRows}</ul>
-      <h4>แบบอักษรที่นำเข้าไว้</h4><ul class="fm-list">${impRows}</ul>`;
+      <h4>แบบอักษรที่นำเข้าไว้</h4><ul class="fm-list">${impRows}</ul>${sharedRows}`;
     box.querySelectorAll('[data-font-del]').forEach((b) => b.addEventListener('click', async () => {
       const id = b.dataset.fontDel;
       const face = loaded.get(id);

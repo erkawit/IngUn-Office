@@ -722,7 +722,7 @@ $('#btnNewWb').addEventListener('click', () => openWorkbook(TEMPLATES.blank()));
 $$('[data-close]').forEach((b) => b.addEventListener('click', () => ($('#' + b.dataset.close).hidden = true)));
 
 function setZoom(v) {
-  zoomPct = Math.max(60, Math.min(160, Number(v) || 100));
+  zoomPct = Math.max(30, Math.min(200, Number(v) || 100));
   document.documentElement.style.setProperty('--zoom', String(zoomPct / 100));
   $('#zoomRange').value = String(zoomPct);
   $('#sbZoom').textContent = `${zoomPct}%`;
