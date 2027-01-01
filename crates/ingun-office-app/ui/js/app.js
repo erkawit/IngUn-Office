@@ -4,7 +4,7 @@ const invoke = window.__TAURI__?.core?.invoke;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SITE = 'https://ingun-office.vercel.app/';
-let version = '0.1.8';
+let version = '0.1.9';
 
 let toastTimer;
 function showToast(msg) {
@@ -126,34 +126,81 @@ function setUpdateState(state, title, sub) {
   $('#heroStatusText').textContent = title;
 }
 
-let lastResult = null;
-async function checkUpdates({ quiet = false } = {}) {
+// IngUn Office downloads each app's new version from this project's own GitHub
+// releases, checks it, and installs it over the old one (src-tauri/src/updater.rs). On a
+// phone, Android's own installer opens for each app and asks to tap Install.
+const updBridge = window.IngUnAndroidUpdate;
+const ICON = { office: 'assets/ingun-office.png', kean: 'assets/ingun-kean.png', kid: 'assets/ingun-kid.png', kui: 'assets/ingun-kui.png' };
+let plan = null;
+let updating = false;
+const rowState = {};
+
+function setRow(id, st, text, pct) {
+  rowState[id] = { st, text, pct };
+  const row = document.querySelector(`.upd-app[data-id="${id}"]`);
+  if (!row) return;
+  row.dataset.st = st;
+  row.querySelector('small').textContent = text;
+  const bar = row.querySelector('.bar');
+  bar.hidden = pct == null;
+  if (pct != null) bar.firstElementChild.style.width = `${Math.round(pct)}%`;
+}
+
+function renderPlan() {
+  const list = $('#updApps');
+  if (!plan) return;
+  const apps = plan.apps.filter((a) => a.installed);
+  list.innerHTML = apps.map((a) => `
+    <div class="upd-app" data-id="${a.id}">
+      <img src="${ICON[a.id]}" alt="" />
+      <div><b>${esc(a.name)}</b><small></small><div class="bar" hidden><i></i></div></div>
+      <span class="upd-act"></span>
+    </div>`).join('') || '<p class="muted">ยังไม่พบโปรแกรม IngUn ในเครื่องนี้</p>';
+  for (const a of apps) {
+    const cur = a.version ? `v${a.version}` : 'ไม่ทราบรุ่น';
+    if (rowState[a.id]) { const r = rowState[a.id]; setRow(a.id, r.st, r.text, r.pct); continue; }
+    if (!a.needs_update) setRow(a.id, 'ok', `${cur} เป็นรุ่นล่าสุด`);
+    else if (a.running) setRow(a.id, 'wait', `${cur} → v${plan.latest} · ปิดโปรแกรมนี้ก่อน แล้วกดอัปเดต`);
+    else setRow(a.id, 'new', `${cur} → v${plan.latest}`);
+  }
+}
+
+async function installedOnAndroid() {
+  try { return JSON.parse(updBridge.installed()); } catch { return null; }
+}
+
+async function checkUpdates({ quiet = false, auto = false } = {}) {
   if (!invoke) {
     if (!quiet) showToast('ตรวจสอบรุ่นใหม่ได้ในแอป IngUn Office');
     return;
   }
+  if (updating) return;
   const btns = [$('#btnCheckNow'), $('#btnHeroCheck')];
   btns.forEach((b) => (b.disabled = true));
-  setUpdateState('busy', 'กำลังตรวจสอบ…', 'กำลังถามรุ่นล่าสุดจากเว็บไซต์ IngUn');
+  setUpdateState('busy', 'กำลังตรวจสอบ…', 'กำลังถามรุ่นล่าสุดจากหน้ารุ่นของ IngUn Office');
   try {
-    const res = await invoke('office_check_updates', { serverUrl: $('#serverUrl').value.trim() });
-    lastResult = res;
-    const cur = res.current_version || version;
-    $('#verCurrent').textContent = `v${cur}`;
-    $('#verLatest').textContent = res.latest_version ? `v${res.latest_version}` : '–';
-    if (res.has_update) {
-      setUpdateState('new', `มีรุ่นใหม่ v${res.latest_version}`, 'ดาวน์โหลดรุ่นใหม่แล้วติดตั้งทับได้เลย ไฟล์งานของคุณไม่หาย');
-      $('#btnDownload').hidden = false;
+    const installed = updBridge ? await installedOnAndroid() : null;
+    plan = await invoke('office_update_plan', { installed });
+    Object.keys(rowState).forEach((k) => delete rowState[k]);
+    const me = plan.apps.find((a) => a.id === 'office');
+    $('#verCurrent').textContent = me?.version ? `v${me.version}` : `v${version}`;
+    $('#verLatest').textContent = `v${plan.latest}`;
+    const todo = plan.apps.filter((a) => a.needs_update);
+    renderPlan();
+    if (todo.length) {
+      setUpdateState('new', `มีรุ่นใหม่ v${plan.latest}`, `${todo.length} โปรแกรมอัปเดตได้ ${updBridge ? 'Android จะถามให้กดติดตั้งทีละโปรแกรม' : 'ติดตั้งแทนของเดิมให้เลย'}`);
+      $('#btnUpdateAll').hidden = false;
       $('#navUpdateDot').hidden = false;
     } else {
-      setUpdateState('ok', 'ใช้รุ่นล่าสุดอยู่แล้ว', `IngUn Office v${cur} เป็นรุ่นล่าสุด`);
-      $('#btnDownload').hidden = true;
+      setUpdateState('ok', 'ใช้รุ่นล่าสุดอยู่แล้ว', `ทุกโปรแกรมเป็น v${plan.latest}`);
+      $('#btnUpdateAll').hidden = true;
       $('#navUpdateDot').hidden = true;
     }
-    $('#releaseNotes').innerHTML = (res.notes ? `<h4>${esc(res.notes)}</h4>` : '') + notesHtml(res.body);
+    $('#releaseNotes').innerHTML = (plan.notes ? `<h4>${esc(plan.notes)}</h4>` : '') + notesHtml(plan.body);
     const when = new Date();
     localStorage.setItem('ingun.lastCheck', when.toISOString());
     $('#updChecked').textContent = `ตรวจล่าสุด ${when.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`;
+    if (auto && todo.length && autoOn()) updateAll({ auto: true });
   } catch (e) {
     setUpdateState('idle', 'ตรวจสอบไม่สำเร็จ', 'เชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง');
     if (!quiet) showToast(`ตรวจสอบไม่สำเร็จ (${e})`);
@@ -161,9 +208,76 @@ async function checkUpdates({ quiet = false } = {}) {
     btns.forEach((b) => (b.disabled = false));
   }
 }
+
+const autoOn = () => localStorage.getItem('ingun.autoUpdate') !== 'off';
+$('#chkAutoUpdate').checked = autoOn();
+$('#chkAutoUpdate').addEventListener('change', (e) => localStorage.setItem('ingun.autoUpdate', e.target.checked ? 'on' : 'off'));
+
+// Progress of each download (from updater.rs).
+window.__TAURI__?.event?.listen?.('office-update-progress', (ev) => {
+  const { id, done, total } = ev.payload || {};
+  if (!id) return;
+  const mb = (n) => (n / 1048576).toFixed(1);
+  setRow(id, 'busy', `กำลังดาวน์โหลด ${mb(done)} / ${mb(total)} MB`, total ? (done / total) * 100 : null);
+});
+
+/** Updates every app that has a new version: IngUn Office itself last (it restarts). */
+async function updateAll({ auto = false } = {}) {
+  if (!plan || updating) return;
+  updating = true;
+  $('#btnUpdateAll').disabled = true;
+  const todo = plan.apps.filter((a) => a.needs_update).sort((a, b) => (a.id === 'office') - (b.id === 'office'));
+  let done = 0, waiting = 0;
+  for (const a of todo) {
+    if (a.running && !updBridge) {
+      waiting++;
+      setRow(a.id, 'wait', `ปิด ${a.name} ก่อน แล้วกดอัปเดตทั้งหมดอีกครั้ง งานที่ยังไม่บันทึกจะได้ไม่หาย`);
+      continue;
+    }
+    try {
+      setRow(a.id, 'busy', 'กำลังดาวน์โหลด…', 0);
+      const file = await invoke('office_update_download', { id: a.id, asset: a.asset });
+      if (updBridge) {
+        // Android: its own installer asks the user to tap Install.
+        setRow(a.id, 'new', 'ดาวน์โหลดแล้ว กดติดตั้งในหน้าที่ Android เปิดขึ้นมา');
+        const r = JSON.parse(updBridge.install(file));
+        if (r.needs_permission) {
+          setRow(a.id, 'wait', 'อนุญาตให้ IngUn Office ติดตั้งแอป แล้วกดอัปเดตทั้งหมดอีกครั้ง');
+          break;
+        }
+        if (r.error) throw new Error(r.error);
+        await new Promise((res) => {
+          // Wait until the user comes back from the installer.
+          const back = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', back); res(); } };
+          document.addEventListener('visibilitychange', back);
+          setTimeout(() => { document.removeEventListener('visibilitychange', back); res(); }, 180000);
+        });
+        setRow(a.id, 'done', `ส่ง v${plan.latest} ให้ Android ติดตั้งแล้ว`);
+        done++;
+        continue;
+      }
+      if (a.id === 'office') {
+        setRow(a.id, 'busy', 'กำลังติดตั้ง แล้ว IngUn Office จะเปิดขึ้นมาใหม่…', 100);
+        showToast('IngUn Office จะปิดแล้วเปิดใหม่เป็นรุ่นล่าสุด');
+      } else {
+        setRow(a.id, 'busy', a.kind === 'deb' || a.kind === 'rpm' ? 'กำลังติดตั้ง ระบบอาจถามรหัสผ่าน…' : 'กำลังติดตั้ง…', 100);
+      }
+      await invoke('office_update_install', { id: a.id, file });
+      setRow(a.id, 'done', `อัปเดตเป็น v${plan.latest} แล้ว`);
+      done++;
+    } catch (e) {
+      setRow(a.id, 'error', `อัปเดตไม่สำเร็จ: ${e}`);
+    }
+  }
+  updating = false;
+  $('#btnUpdateAll').disabled = false;
+  if (done && !waiting) showToast(`อัปเดตแล้ว ${done} โปรแกรม`);
+  else if (waiting && !auto) showToast('บางโปรแกรมยังเปิดอยู่ ปิดก่อนแล้วกดอัปเดตอีกครั้ง');
+}
+
 $('#btnCheckNow').addEventListener('click', () => checkUpdates());
 $('#btnHeroCheck').addEventListener('click', () => { go('updates'); checkUpdates(); });
-$('#btnDownload').addEventListener('click', () => openSite('#download'));
+$('#btnUpdateAll').addEventListener('click', () => updateAll());
 
 // ---------------------------------------------------------------- fonts
   function readFontInfo(buf, fileName) {
@@ -417,7 +531,7 @@ $('#reportForm').addEventListener('submit', async (ev) => {
   await detectApps();
   refreshFonts();
   const last = localStorage.getItem('ingun.lastCheck');
-  // Check by itself at most once a day, quietly.
-  if (!last || Date.now() - Date.parse(last) > 20 * 3600 * 1000) checkUpdates({ quiet: true });
+  // Checks by itself at most once a day, quietly, and updates when that is switched on.
+  if (!last || Date.now() - Date.parse(last) > 20 * 3600 * 1000) checkUpdates({ quiet: true, auto: true });
   else $('#updChecked').textContent = `ตรวจล่าสุด ${new Date(last).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`;
 })();

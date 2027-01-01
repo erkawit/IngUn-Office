@@ -71,6 +71,9 @@ const TEMPLATES = {
 let deck = TEMPLATES.blank();
 let activeSlideIdx = 0;
 let selectedElId = null;
+// Ctrl+A (Cmd+A on a Mac) selects every box on the slide, as in PowerPoint: formatting,
+// the arrow keys and Delete then apply to all of them. A click selects one box again.
+let allEls = false;
 let pdfInspectState = null;
 let zoomPct = 100;
 let undoStack = [];
@@ -128,7 +131,7 @@ function renderRecents() {
   $$('.rec-row').forEach((row) => row.addEventListener('click', () => {
     const it = recents.find((r) => r.id === row.dataset.id);
     if (it?.data) openDeck(it.data);
-    else $('#fileInput').click();
+    else openFromComputer();
   }));
 }
 
@@ -136,12 +139,15 @@ function openDeck(d) {
   deck = JSON.parse(JSON.stringify(d));
   activeSlideIdx = 0;
   selectedElId = null;
+  allEls = false;
   $('#deckTitle').value = deck.title || 'Presentation1';
   $('#startScreen').hidden = true;
   $('#editorShell').hidden = false;
   exitPdfMode();
   render();
   requestAnimationFrame(syncSlideRulers);
+  IngUnApp.path = IngUnApp.takeOpened();
+  markSaved();
 }
 
 function goHome() {
@@ -153,20 +159,20 @@ function goHome() {
 }
 
 $$('.tpl-card').forEach((c) => c.addEventListener('click', () => {
-  if (c.dataset.tpl === 'pdf') { openDeck(TEMPLATES.blank()); $('#fileInput').click(); return; }
+  if (c.dataset.tpl === 'pdf') { openDeck(TEMPLATES.blank()); openFromComputer(); return; }
   openDeck((TEMPLATES[c.dataset.tpl] || TEMPLATES.blank)());
 }));
 $$('.snav-btn[data-snav]').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.snav === 'new') openDeck(TEMPLATES.blank());
-  if (b.dataset.snav === 'open') $('#fileInput').click();
+  if (b.dataset.snav === 'open') openFromComputer();
 }));
 $$('.rectab').forEach((b) => b.addEventListener('click', () => {
   activeRecTab = b.dataset.rectab;
   $$('.rectab').forEach((x) => x.classList.toggle('active', x === b));
   renderRecents();
 }));
-$('#startOpenBtn').addEventListener('click', () => $('#fileInput').click());
-$('#startBtnPdf').addEventListener('click', () => $('#fileInput').click());
+$('#startOpenBtn').addEventListener('click', () => openFromComputer());
+$('#startBtnPdf').addEventListener('click', () => openFromComputer());
 $('#startBtnShortcuts').addEventListener('click', showShortcuts);
 $('#btnBackHome').addEventListener('click', goHome);
 $('#btnFileHome').addEventListener('click', goHome);
@@ -228,6 +234,7 @@ function renderThumbs() {
   $$('.thumb-card').forEach((c) => c.addEventListener('click', () => {
     activeSlideIdx = Number(c.dataset.sidx);
     selectedElId = null;
+    allEls = false;
     exitPdfMode();
     render();
   }));
@@ -237,7 +244,7 @@ function renderSlideInto(container, slide, interactive) {
   container.style.background = slide.background;
   const scale = interactive ? zoomPct / 100 : 1;
   container.innerHTML = slide.elements.map((el) => {
-    const isSel = interactive && el.id === selectedElId;
+    const isSel = interactive && (allEls || el.id === selectedElId);
     const style = [
       `left:${el.x}%`, `top:${el.y}%`, `width:${el.width}%`, `height:${el.height}%`,
       `background:${el.bg_color}`, `color:${el.text_color}`,
@@ -252,7 +259,7 @@ function renderSlideInto(container, slide, interactive) {
     const content = el.image_url
       ? `<img src="${el.image_url}" style="width:100%;height:100%;object-fit:contain;pointer-events:none;" />`
       : escapeHtml(el.text);
-    return `<div class="s-el ${isSel ? 'selected' : ''}" data-id="${el.id}" style="${style}">${content}${isSel ? '<span class="resize-handle" data-resize="1"></span>' : ''}</div>`;
+    return `<div class="s-el ${isSel ? 'selected' : ''}" data-id="${el.id}" style="${style}">${content}${isSel && !allEls ? '<span class="resize-handle" data-resize="1"></span>' : ''}</div>`;
   }).join('');
 
   if (!interactive) return;
@@ -260,6 +267,7 @@ function renderSlideInto(container, slide, interactive) {
   container.addEventListener('pointerdown', (ev) => {
     if (ev.target === container) {
       selectedElId = null;
+      allEls = false;
       container.querySelectorAll('.s-el').forEach((n) => n.classList.remove('selected'));
       container.querySelectorAll('.resize-handle').forEach((h) => h.remove());
     }
@@ -276,6 +284,7 @@ function renderSlideInto(container, slide, interactive) {
       const isResize = ev.target.dataset?.resize === '1';
       if (selectedElId !== el.id && !isResize) {
         selectedElId = el.id;
+        allEls = false;
         syncInspector(el);
         render();
         return;
@@ -347,7 +356,10 @@ function syncInspector(el) {
   if (el.bg_color?.startsWith('#')) $('#elBg').value = el.bg_color;
   if (el.text_color?.startsWith('#')) $('#elColor').value = el.text_color;
   $('#elSize').value = Math.round(el.font_size || 22);
-  if (el.font_family) $('#elFont').value = el.font_family;
+  if (el.font_family) {
+    if (window.IngUnSharedFonts?.pick) IngUnSharedFonts.pick($('#elFont'), el.font_family);
+    else $('#elFont').value = el.font_family;
+  }
   if (el.line_height) $('#elLineHeight').value = String(el.line_height);
   $('#btnElBold').classList.toggle('active', !!el.bold);
 }
@@ -384,6 +396,24 @@ function enterPdfMode(info) {
     : `<div class="pdf-blk"><small>ไม่พบบล็อกข้อความดิบ สามารถพิมพ์ข้อความใหม่ได้</small><textarea rows="3"></textarea></div>`;
 }
 
+// On a computer the system's Open dialog is used, so the file's place is known and Save
+// writes back to it (ingun-app.js); elsewhere the browser's file picker.
+async function openFromComputer() {
+  if (!IngUnApp.desktop) return $('#fileInput').click();
+  try {
+    const file = await IngUnApp.open('งานนำเสนอ PowerPoint หรือ PDF', ['pptx', 'ppt', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'pdf']);
+    if (file) await handleOpenFile(file);
+    IngUnApp.takeOpened(); // if the file could not be shown, the next document has no file
+  } catch (e) {
+    showToast(`เปิดไฟล์ไม่สำเร็จ: ${e}`);
+  }
+}
+
+// What was last saved (or opened), to know whether closing needs to ask.
+let savedState = null;
+const stateNow = () => JSON.stringify(deck);
+function markSaved() { savedState = stateNow(); }
+
 async function handleOpenFile(file) {
   if (!file) return;
   const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -416,11 +446,19 @@ async function handleOpenFile(file) {
 }
 
 async function savePptx(toDisk = false) {
+  // On a computer: back to the open file, or (the first time, or Save As) where the
+  // user chooses. Answers true once saved.
   deck.title = $('#deckTitle').value.trim() || 'Presentation1';
   saveRecent(deck);
-  if (!invoke) return showToast('บันทึกในรายการล่าสุดแล้ว');
+  if (!invoke) { showToast('บันทึกในรายการล่าสุดแล้ว'); return false; }
   const b64 = await invoke('kui_export_pptx', { deck });
-  if (toDisk) {
+  if (IngUnApp.desktop) {
+    const dest = await IngUnApp.save({ title: deck.title, kind: 'pptx', base64: b64, saveAs: toDisk });
+    if (!dest) return false;
+    deck.title = IngUnApp.titleFromPath(dest);
+    $('#deckTitle').value = deck.title;
+    showToast(`บันทึกแล้วที่ ${dest}`);
+  } else if (toDisk) {
     const dest = await invoke('kui_save_file_dialog', { filename: `${deck.title}.pptx`, base64Data: b64 });
     showToast(`บันทึกแล้วที่ ${dest}`);
   } else {
@@ -428,6 +466,8 @@ async function savePptx(toDisk = false) {
     showToast('บันทึก .pptx สำเร็จ');
   }
   $('#deckStatus').textContent = 'บันทึกแล้ว';
+  markSaved();
+  return true;
 }
 
 // ---- Print and Export PDF (ingun-print.js) ------------------------------------
@@ -478,6 +518,7 @@ function addElement(el) {
   const obj = { id: uid(), line_height: 1.25, font_family: 'Sarabun', ...el };
   activeSlide().elements.push(obj);
   selectedElId = obj.id;
+  allEls = false;
   syncInspector(obj);
   render();
 }
@@ -538,6 +579,12 @@ $('#slideImgInput').addEventListener('change', (e) => {
 });
 
 function mutateEl(fn) {
+  if (allEls) {
+    pushUndo();
+    activeSlide().elements.forEach(fn);
+    render();
+    return;
+  }
   if (!selectedElId) return showToast('คลิกเลือกวัตถุบนสไลด์ก่อน');
   const el = activeSlide().elements.find((x) => x.id === selectedElId);
   if (!el) return;
@@ -553,10 +600,11 @@ $('#elColor').addEventListener('input', (e) => mutateEl((x) => (x.text_color = e
 $('#btnElBold').addEventListener('click', () => mutateEl((x) => (x.bold = !x.bold)));
 $$('[data-align]').forEach((b) => b.addEventListener('click', () => mutateEl((x) => (x.align = b.dataset.align))));
 $('#btnElDel').addEventListener('click', () => {
-  if (!selectedElId) return;
+  if (!selectedElId && !allEls) return;
   pushUndo();
-  activeSlide().elements = activeSlide().elements.filter((x) => x.id !== selectedElId);
+  activeSlide().elements = allEls ? [] : activeSlide().elements.filter((x) => x.id !== selectedElId);
   selectedElId = null;
+  allEls = false;
   render();
 });
 
@@ -606,8 +654,8 @@ function showShortcuts() {
 $('#btnHelpShortcuts').addEventListener('click', showShortcuts);
 $('#btnCloseGuide').addEventListener('click', () => ($('#guideModal').hidden = true));
 
-['#btnOpenFile', '#btnFileOpen', '#btnOpenPdf'].forEach((id) => $(id).addEventListener('click', () => $('#fileInput').click()));
-$('#fileInput').addEventListener('change', (e) => handleOpenFile(e.target.files?.[0]));
+['#btnOpenFile', '#btnFileOpen', '#btnOpenPdf'].forEach((id) => $(id).addEventListener('click', () => openFromComputer()));
+$('#fileInput').addEventListener('change', (e) => { handleOpenFile(e.target.files?.[0]); e.target.value = ''; });
 ['#btnQuickSave', '#btnSavePptx', '#btnFileSave'].forEach((id) => $(id).addEventListener('click', () => savePptx(false)));
 $('#btnFileSaveDisk').addEventListener('click', () => savePptx(true));
 ['#btnExportPdf', '#btnExportPdf2', '#btnFilePdf'].forEach((id) => $(id).addEventListener('click', exportPdf));
@@ -655,36 +703,50 @@ window.addEventListener('keydown', (e) => {
     else if (e.key === 'ArrowLeft') { e.preventDefault(); $('#showPrev').click(); }
     return;
   }
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod) {
-    const k = e.key.toLowerCase();
-    if (k === 'o') { e.preventDefault(); $('#fileInput').click(); return; }
-    if (k === 'n') { e.preventDefault(); openDeck(TEMPLATES.blank()); return; }
+  // Matched by the physical key (event.code): works with the Thai keyboard layout and
+  // with Cmd on a Mac as well as Ctrl on Windows and Linux.
+  const K = (key, o) => IngUnApp.is(e, key, o);
+  if (e.code === 'F12' && !$('#editorShell').hidden) { e.preventDefault(); savePptx(true); return; }
+  if (e.metaKey || e.ctrlKey) {
+    if (K('O')) { e.preventDefault(); openFromComputer(); return; }
+    if (K('N')) { e.preventDefault(); openDeck(TEMPLATES.blank()); return; }
+    // Typing in a box: its own undo and text shortcuts.
+    const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    if (K('A')) {
+      // Select all: the text being typed, or every box on the slide; never the menus.
+      if (typing) return;
+      e.preventDefault();
+      if ($('#editorShell').hidden) return;
+      selectedElId = null;
+      allEls = activeSlide().elements.length > 0;
+      render();
+      return;
+    }
     if ($('#editorShell').hidden) return;
-    if (k === 's' && e.shiftKey) { e.preventDefault(); exportPdf(); }
-    else if (k === 's') { e.preventDefault(); savePptx(false); }
-    else if (k === 'p') { e.preventDefault(); printDeck(); }
-    else if (k === 'm') { e.preventDefault(); addSlide(); }
-    else if (k === 'd') { e.preventDefault(); $('#btnDupSlide').click(); }
-    else if (k === 'z' && e.shiftKey) { e.preventDefault(); redo(); }
-    else if (k === 'z') { e.preventDefault(); undo(); }
-    else if (k === 'y') { e.preventDefault(); redo(); }
-    else if (k === 'b') { e.preventDefault(); $('#btnElBold').click(); }
-    else if (k === 'l') { e.preventDefault(); mutateEl((x) => (x.align = 'left')); }
-    else if (k === 'e') { e.preventDefault(); mutateEl((x) => (x.align = 'center')); }
-    else if (k === 'r') { e.preventDefault(); mutateEl((x) => (x.align = 'right')); }
+    if (K('S', { shift: true })) { e.preventDefault(); exportPdf(); }
+    else if (K('S')) { e.preventDefault(); savePptx(false); }
+    else if (K('P')) { e.preventDefault(); printDeck(); }
     else if (e.key === 'Enter') { e.preventDefault(); openShow(); }
-    else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
-    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
-    else if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
+    else if (typing) return;
+    else if (K('M')) { e.preventDefault(); addSlide(); }
+    else if (K('D')) { e.preventDefault(); $('#btnDupSlide').click(); }
+    else if (K('Z', { shift: true }) || K('Y')) { e.preventDefault(); redo(); }
+    else if (K('Z')) { e.preventDefault(); undo(); }
+    else if (K('B')) { e.preventDefault(); $('#btnElBold').click(); }
+    else if (K('L')) { e.preventDefault(); mutateEl((x) => (x.align = 'left')); }
+    else if (K('E')) { e.preventDefault(); mutateEl((x) => (x.align = 'center')); }
+    else if (K('R')) { e.preventDefault(); mutateEl((x) => (x.align = 'right')); }
+    else if (K('Equal') || K('Equal', { shift: true }) || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
+    else if (K('Minus') || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
+    else if (K('0') || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
     return;
   }
   if ($('#editorShell').hidden) return;
   if (e.key === 'F5') { e.preventDefault(); openShow(); return; }
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElId) { e.preventDefault(); $('#btnElDel').click(); }
-  else if (selectedElId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedElId || allEls)) { e.preventDefault(); $('#btnElDel').click(); }
+  else if ((selectedElId || allEls) && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
     mutateEl((el) => {
       if (e.key === 'ArrowUp') el.y = Math.max(0, el.y - 1);
@@ -707,3 +769,10 @@ $('#startGreeting').textContent = h < 12 ? 'สวัสดีตอนเช้
 buildSlideRulers();
 renderRecents();
 initScreenTips();
+
+// Closing the window with unsaved changes asks first (ingun-app.js).
+IngUnApp.guardClose({
+  isDirty: () => !$('#editorShell').hidden && savedState != null && stateNow() !== savedState,
+  save: () => savePptx(false),
+  name: () => $('#deckTitle').value.trim() || 'Presentation1',
+});

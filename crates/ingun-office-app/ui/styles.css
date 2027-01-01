@@ -212,3 +212,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .font-tools { flex-wrap: wrap; }
   .toast { bottom: 88px; }
 }
+
+/* Updates: one row per app */
+.upd-apps-card { margin: 16px 0; }
+.upd-apps-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.upd-apps-head h3 { margin: 0; }
+.upd-apps { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.upd-app { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.upd-app img { width: 34px; height: 34px; border-radius: 9px; }
+.upd-app b { display: block; }
+.upd-app small { color: var(--soft); }
+.upd-app .bar { height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.upd-app .bar i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+.upd-app[data-st="done"] small { color: var(--ok); }
+.upd-app[data-st="error"] small { color: var(--bad); }
+.small { font-size: 13px; }

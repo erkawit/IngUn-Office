@@ -95,6 +95,10 @@ pub struct KeanRun {
     pub image_behind_doc: bool,
     #[serde(default)]
     pub image_rel_h: Option<String>,
+    /// How a floating picture sits with the text, as in Word's "Wrap Text":
+    /// "square", "topbottom" or none (in front of or behind the text).
+    #[serde(default)]
+    pub image_wrap: Option<String>,
     #[serde(default)]
     pub strike: bool,
     /// Highlight colour as CSS hex (`#ffff00`).
@@ -167,6 +171,38 @@ pub struct KeanParagraph {
     /// Text boxes of the original paragraph (by `source_box`) that the user deleted.
     #[serde(default)]
     pub deleted_boxes: Vec<usize>,
+    /// Pictures of the original paragraph that the user moved, resized or rewrapped.
+    #[serde(default)]
+    pub image_edits: Vec<KeanImageEdit>,
+}
+
+/// A change to a floating picture of the opened file, written back into its own XML so
+/// the rest of Word's markup is kept. `source` counts the paragraph's pictures in order
+/// (the `data-img` the editor shows them with). Sizes and positions are in CSS pixels;
+/// the file's values move by the difference from `orig` (what was shown when opened).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct KeanImageEdit {
+    pub source: usize,
+    /// The picture is written anew in the runs (for example now in line with text):
+    /// drop the original.
+    #[serde(default)]
+    pub remove: bool,
+    #[serde(default)]
+    pub x_px: f32,
+    #[serde(default)]
+    pub y_px: f32,
+    #[serde(default)]
+    pub w_px: f32,
+    #[serde(default)]
+    pub h_px: f32,
+    /// x, y, width, height when the file was opened.
+    #[serde(default)]
+    pub orig: [f32; 4],
+    #[serde(default)]
+    pub behind: bool,
+    /// "square", "topbottom" or "none".
+    #[serde(default)]
+    pub wrap: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,6 +347,7 @@ impl Default for KeanDocument {
             source_index: None,
             source_unchanged: false,
             deleted_boxes: Vec::new(),
+            image_edits: Vec::new(),
         };
         Self {
             title: "เอกสารใหม่ - IngUn Kean".to_string(),

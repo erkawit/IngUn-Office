@@ -60,6 +60,22 @@
 
   // ---------------------------------------------------------------- fingerprints
   // FNV-1a over the element's markup, taken without the display-only Thai spacing spans.
+  // A picture's place and size in CSS pixels at 100%: left/top from its paragraph (as
+  // the file's anchor counts them), width/height as shown.
+  function ImageGeom(img) {
+    const host = img.offsetParent || img.parentElement;
+    const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1;
+    let x = parseFloat(img.style.left);
+    let y = parseFloat(img.style.top);
+    if (isNaN(x) || isNaN(y) || !img.classList.contains('doc-float-img')) {
+      const r = img.getBoundingClientRect();
+      const h = (img.closest('p, h1, h2, h3, li, td') || host).getBoundingClientRect();
+      x = (r.left - h.left) / zoom;
+      y = (r.top - h.top) / zoom;
+    }
+    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: img.offsetWidth || img.width || 0, h: img.offsetHeight || img.height || 0 };
+  }
+
   function fingerprint(el) {
     const clone = el.cloneNode(true);
     clone.querySelectorAll('span.tdj').forEach((s) => s.replaceWith(...s.childNodes));
@@ -72,8 +88,8 @@
     if (!clone.classList.contains('doc-float-txbx')) clone.querySelectorAll('.doc-float-txbx').forEach((b) => b.remove());
     clone.querySelectorAll('.tb-ui').forEach((x) => x.remove());
     for (const x of [clone, ...clone.querySelectorAll('*')]) {
-      for (const a of ['data-sig', 'data-bsig', 'data-tsig', 'data-tbs']) x.removeAttribute(a);
-      x.classList?.remove('tb-selected', 'tb-host');
+      for (const a of ['data-sig', 'data-bsig', 'data-tsig', 'data-tbs', 'data-o', 'data-ok']) x.removeAttribute(a);
+      x.classList?.remove('tb-selected', 'tb-host', 'img-selected');
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     }
     const s = clone.outerHTML;
@@ -173,7 +189,7 @@
   }
 
   // Inline content of a paragraph → runs.
-  function collectRuns(container, keepFloating) {
+  function collectRuns(container, keepFloating, imageEdits = null) {
     const runs = [];
     const walk = (node) => {
       for (const n of node.childNodes) {
@@ -201,16 +217,39 @@
           const src = el.getAttribute('src') || '';
           if (!src.startsWith('data:image/')) continue;
           const floating = el.classList.contains('doc-float-img');
-          if (floating && !keepFloating) continue; // the original file keeps its own
+          // How it sits with the text (image-tools.js sets data-wrap when changed).
+          const wrap = el.dataset.wrap || (floating ? (getComputedStyle(el).zIndex === '0' ? 'behind' : 'front') : 'inline');
+          const fromFile = el.dataset.img != null && el.dataset.img !== '' && !keepFloating;
+          const touched = !!el.dataset.o; // image-tools.js keeps where it was when opened
+          if (fromFile && touched && el.dataset.ok === 'float') {
+            // A floating picture of the opened file: patched in its own XML.
+            const g = ImageGeom(el);
+            const o = el.dataset.o.split(',').map(Number);
+            if (wrap === 'inline') {
+              imageEdits?.push({ source: Number(el.dataset.img), remove: true });
+            } else {
+              imageEdits?.push({
+                source: Number(el.dataset.img), x_px: g.x, y_px: g.y, w_px: g.w, h_px: g.h,
+                orig: o, behind: wrap === 'behind', wrap: wrap === 'square' || wrap === 'topbottom' ? wrap : 'none',
+              });
+              continue;
+            }
+          } else if (floating && fromFile && !touched) {
+            continue; // the original file keeps its own
+          }
+          if (floating && !keepFloating && !fromFile) { /* a new picture placed over an opened paragraph */ }
+          const g = ImageGeom(el);
+          const anchored = wrap !== 'inline';
           pushRun(runs, {
             text: '',
             image_data_url: src,
-            image_width_px: el.width || parseFloat(el.style.width) || null,
-            image_height_px: el.height || parseFloat(el.style.height) || null,
-            image_floating: floating,
-            image_offset_x_px: floating ? parseFloat(el.style.left) || 0 : null,
-            image_offset_y_px: floating ? parseFloat(el.style.top) || 0 : null,
-            image_behind_doc: floating && getComputedStyle(el).zIndex === '0',
+            image_width_px: g.w || null,
+            image_height_px: g.h || null,
+            image_floating: anchored,
+            image_offset_x_px: anchored ? g.x : null,
+            image_offset_y_px: anchored ? g.y : null,
+            image_behind_doc: wrap === 'behind',
+            image_wrap: wrap === 'square' || wrap === 'topbottom' ? wrap : null,
           });
           continue;
         }
@@ -225,7 +264,8 @@
   function paragraphFrom(el, idx, opts = {}) {
     const cs = getComputedStyle(el);
     const keepFloating = !el.dataset?.src;
-    const runs = collectRuns(el, keepFloating);
+    const imageEdits = [];
+    const runs = collectRuns(el, keepFloating, imageEdits);
     let text = runs.map((r) => (r.is_tab ? '\t' : r.is_break ? '\n' : r.text)).join('');
     // "&nbsp;" is how the renderer keeps an empty line visible.
     if (text.replace(/\u00A0/g, '').trim() === '' && !runs.some((r) => r.image_data_url)) {
@@ -261,6 +301,7 @@
       tab_stops: [],
       floating_boxes: opts.inBox ? [] : boxesFrom(el),
       deleted_boxes: opts.inBox ? [] : deletedBoxes(el),
+      image_edits: imageEdits,
       runs,
       page_break_before: el.dataset?.pbb === '1',
       source_index: src != null && src !== '' ? Number(src) : null,

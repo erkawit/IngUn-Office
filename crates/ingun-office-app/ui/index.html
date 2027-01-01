@@ -30,7 +30,7 @@
     <aside class="side">
       <div class="side-brand">
         <img src="assets/ingun-office.png" alt="" />
-        <div><b>IngUn Office</b><small id="sideVer">v0.1.8</small></div>
+        <div><b>IngUn Office</b><small id="sideVer">v0.1.9</small></div>
       </div>
       <nav class="nav" aria-label="เมนู">
         <button class="nav-it on" data-go="home"><svg class="i"><use href="#i-home"/></svg><span>หน้าแรก</span></button>
@@ -114,7 +114,7 @@
 
       <!-- ============ Updates ============ -->
       <section class="page" id="page-updates">
-        <header class="page-head"><h1>อัปเดต</h1><p>ตรวจสอบรุ่นใหม่ของ IngUn Office ทั้งชุด</p></header>
+        <header class="page-head"><h1>อัปเดต</h1><p>IngUn Office ดาวน์โหลดรุ่นใหม่และติดตั้งแทนของเดิมให้ทุกโปรแกรม ไฟล์งานของคุณไม่หาย</p></header>
         <div class="upd-card" id="updCard" data-state="idle">
           <div class="upd-ring"><svg class="i ok"><use href="#i-check"/></svg><svg class="i spin"><use href="#i-refresh"/></svg><svg class="i new"><use href="#i-down"/></svg><svg class="i idle"><use href="#i-refresh"/></svg></div>
           <div class="upd-main">
@@ -128,9 +128,18 @@
           </div>
           <div class="upd-actions">
             <button class="btn primary" id="btnCheckNow"><svg class="i"><use href="#i-refresh"/></svg>ตรวจสอบตอนนี้</button>
-            <button class="btn success" id="btnDownload" hidden><svg class="i"><use href="#i-down"/></svg>ดาวน์โหลดรุ่นใหม่</button>
+            <button class="btn success" id="btnUpdateAll" hidden><svg class="i"><use href="#i-down"/></svg>อัปเดตทั้งหมด</button>
             <small id="updChecked"></small>
           </div>
+        </div>
+
+        <div class="card upd-apps-card">
+          <div class="upd-apps-head">
+            <h3>แต่ละโปรแกรม</h3>
+            <label class="sw inline"><input type="checkbox" id="chkAutoUpdate" checked /><span class="sw-ui"></span>อัปเดตให้อัตโนมัติเมื่อมีรุ่นใหม่</label>
+          </div>
+          <div id="updApps" class="upd-apps"><p class="muted">กดตรวจสอบเพื่อดูรุ่นของแต่ละโปรแกรม</p></div>
+          <p class="muted small" id="updHint"></p>
         </div>
 
         <div class="grid2">

@@ -80,6 +80,11 @@ fn find_app(app_id: &str) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.exists())
 }
 
+/// Path of an installed app, for the updater.
+pub fn find_app_path(app_id: &str) -> Option<PathBuf> {
+    find_app(app_id)
+}
+
 #[tauri::command]
 pub fn get_suite_info() -> Value {
     json!({

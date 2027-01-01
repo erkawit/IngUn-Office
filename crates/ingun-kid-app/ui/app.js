@@ -116,6 +116,9 @@ const TEMPLATES = {
 let workbook = TEMPLATES.blank();
 let activeSheetIdx = 0;
 let selectedAddr = 'A1';
+// Ctrl+A (Cmd+A on a Mac) selects every cell of the sheet, as in Excel: formatting and
+// Delete then apply to all of them. A click or an arrow key selects one cell again.
+let allSelected = false;
 let displayCols = 18;
 let displayRows = 50;
 let zoomPct = 100;
@@ -173,7 +176,7 @@ function renderRecents() {
   $$('.rec-row').forEach((row) => row.addEventListener('click', () => {
     const it = recents.find((r) => r.id === row.dataset.id);
     if (it?.data) openWorkbook(it.data);
-    else $('#fileInput').click();
+    else openFromComputer();
   }));
 }
 
@@ -190,6 +193,8 @@ function openWorkbook(wb) {
   buildRulers();
   renderGrid();
   recalcSheet();
+  IngUnApp.path = IngUnApp.takeOpened();
+  markSaved();
 }
 
 function goHome() {
@@ -203,14 +208,14 @@ function goHome() {
 $$('.tpl-card').forEach((c) => c.addEventListener('click', () => openWorkbook((TEMPLATES[c.dataset.tpl] || TEMPLATES.blank)())));
 $$('.snav-btn[data-snav]').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.snav === 'new') openWorkbook(TEMPLATES.blank());
-  if (b.dataset.snav === 'open') $('#fileInput').click();
+  if (b.dataset.snav === 'open') openFromComputer();
 }));
 $$('.rectab').forEach((b) => b.addEventListener('click', () => {
   activeRecTab = b.dataset.rectab;
   $$('.rectab').forEach((x) => x.classList.toggle('active', x === b));
   renderRecents();
 }));
-$('#startOpenBtn').addEventListener('click', () => $('#fileInput').click());
+$('#startOpenBtn').addEventListener('click', () => openFromComputer());
 $('#startBtnFns').addEventListener('click', () => $('#btnShowFns').click());
 $('#startBtnShortcuts').addEventListener('click', showShortcuts);
 $('#btnBackHome').addEventListener('click', goHome);
@@ -369,6 +374,7 @@ function renderSheetTabs() {
 }
 
 function highlightSelection() {
+  $('#excelGrid').classList.toggle('all-selected', allSelected);
   $$('#excelGrid td.selected').forEach((td) => td.classList.remove('selected'));
   $$('#excelGrid th.active-hdr').forEach((th) => th.classList.remove('active-hdr'));
   const td = document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`);
@@ -377,7 +383,7 @@ function highlightSelection() {
     document.querySelector(`[data-row-hdr="${td.dataset.r}"]`)?.classList.add('active-hdr');
     document.querySelector(`[data-col-hdr="${td.dataset.c}"]`)?.classList.add('active-hdr');
   }
-  $('#nameBox').value = selectedAddr;
+  $('#nameBox').value = allSelected ? `A1:${colLetters(displayCols - 1)}${displayRows}` : selectedAddr;
   const cell = activeSheet().cells[selectedAddr];
   $('#formulaInput').value = cell ? cell.raw : '';
   $('#btnBold').classList.toggle('active', !!cell?.bold);
@@ -387,7 +393,8 @@ function highlightSelection() {
   // The boxes show this cell's own font, or the sheet's default, never the previous
   // cell's: a value left over from another cell would be applied by mistake.
   $('#cellFontSize').value = cell?.font_size || 14;
-  $('#cellFont').value = cell?.font_family || $('#cellFont').options[0]?.value || '';
+  if (window.IngUnSharedFonts?.pick) IngUnSharedFonts.pick($('#cellFont'), cell?.font_family);
+  else $('#cellFont').value = cell?.font_family || $('#cellFont').options[0]?.value || '';
   const num = cell ? parseFloat(String(cell.value).replace(/,/g, '')) : NaN;
   $('#sbStats').textContent = !isNaN(num) ? `ค่า: ${num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : (cell?.value ? `${cell.value.length} ตัวอักษร` : 'เซลล์ว่าง');
 }
@@ -426,6 +433,12 @@ function setCellValue(addr, rawText) {
 function mutateCell(fn) {
   pushUndo();
   const s = activeSheet();
+  if (allSelected) {
+    // Every cell that has something in it (empty cells take the format when typed into).
+    Object.values(s.cells).forEach(fn);
+    renderGrid();
+    return;
+  }
   if (!s.cells[selectedAddr]) s.cells[selectedAddr] = makeCell('');
   fn(s.cells[selectedAddr]);
   renderGrid();
@@ -436,10 +449,12 @@ $('#excelGrid').addEventListener('click', (e) => {
   const td = e.target.closest('td');
   if (!td) return;
   selectedAddr = td.dataset.addr;
+  allSelected = false;
   highlightSelection();
 });
 // Moves the selected cell, as the arrow, Enter and Tab keys do in Excel.
 function moveSelection(dir) {
+  allSelected = false;
   const { r, c } = parseAddr(selectedAddr);
   const nr = dir === 'down' ? Math.min(displayRows - 1, r + 1) : dir === 'up' ? Math.max(0, r - 1) : r;
   const nc = dir === 'right' ? Math.min(displayCols - 1, c + 1) : dir === 'left' ? Math.max(0, c - 1) : c;
@@ -518,7 +533,12 @@ $('#btnBorder').addEventListener('click', () => mutateCell((c) => (c.has_border 
 $('#btnWrapThai').addEventListener('click', () => mutateCell((c) => (c.wrap_thai = !c.wrap_thai)));
 $('#cellBg').addEventListener('input', (e) => mutateCell((c) => (c.bg = e.target.value)));
 $('#cellColor').addEventListener('input', (e) => mutateCell((c) => (c.color = e.target.value)));
-$('#btnClearCell').addEventListener('click', () => { pushUndo(); delete activeSheet().cells[selectedAddr]; renderGrid(); });
+$('#btnClearCell').addEventListener('click', () => {
+  pushUndo();
+  if (allSelected) activeSheet().cells = {};
+  else delete activeSheet().cells[selectedAddr];
+  renderGrid();
+});
 $$('[data-align]').forEach((b) => b.addEventListener('click', () => mutateCell((c) => (c.align = b.dataset.align))));
 
 $('#btnMergeRight').addEventListener('click', () => {
@@ -641,6 +661,24 @@ $('#chkRulers').addEventListener('change', (e) => {
 $('#chkGridlines').addEventListener('change', (e) => $('#excelGrid').classList.toggle('no-gridlines', !e.target.checked));
 
 // Open / Save / Print / SQL
+// On a computer the system's Open dialog is used, so the file's place is known and Save
+// writes back to it (ingun-app.js); elsewhere the browser's file picker.
+async function openFromComputer() {
+  if (!IngUnApp.desktop) return $('#fileInput').click();
+  try {
+    const file = await IngUnApp.open('สมุดงาน Excel', ['xlsx', 'xls', 'xlsb', 'xlsm', 'xltx', 'xltm', 'csv', 'sql', 'mdb']);
+    if (file) await handleOpenFile(file);
+    IngUnApp.takeOpened(); // if the file could not be shown, the next document has no file
+  } catch (e) {
+    showToast(`เปิดไฟล์ไม่สำเร็จ: ${e}`);
+  }
+}
+
+// What was last saved (or opened), to know whether closing needs to ask.
+let savedState = null;
+const stateNow = () => JSON.stringify(workbook);
+function markSaved() { savedState = stateNow(); }
+
 async function handleOpenFile(file) {
   if (!file) return;
   const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -680,12 +718,20 @@ async function handleOpenFile(file) {
 }
 
 async function saveXlsx(toDisk = false) {
+  // On a computer: back to the open file, or (the first time, or Save As) where the
+  // user chooses. Answers true once saved.
   workbook.title = $('#wbTitle').value.trim() || 'Book1';
   saveRecent(workbook);
-  if (!invoke) return showToast('บันทึกในรายการล่าสุดแล้ว');
+  if (!invoke) { showToast('บันทึกในรายการล่าสุดแล้ว'); return false; }
   try {
     const b64 = await invoke('kid_export_xlsx', { workbook });
-    if (toDisk) {
+    if (IngUnApp.desktop) {
+      const dest = await IngUnApp.save({ title: workbook.title, kind: 'xlsx', base64: b64, saveAs: toDisk });
+      if (!dest) return false;
+      workbook.title = IngUnApp.titleFromPath(dest);
+      $('#wbTitle').value = workbook.title;
+      showToast(`บันทึกแล้วที่ ${dest}`);
+    } else if (toDisk) {
       const dest = await invoke('kid_save_file_dialog', { filename: `${workbook.title}.xlsx`, base64Data: b64 });
       showToast(`บันทึกแล้วที่ ${dest}`);
     } else {
@@ -693,7 +739,9 @@ async function saveXlsx(toDisk = false) {
       showToast('บันทึก .xlsx สำเร็จ');
     }
     $('#wbStatus').textContent = 'บันทึกแล้ว';
-  } catch (e) { showToast(`บันทึกไม่สำเร็จ: ${e}`); }
+    markSaved();
+    return true;
+  } catch (e) { showToast(`บันทึกไม่สำเร็จ: ${e}`); return false; }
 }
 
 // ---- Print and Export PDF (ingun-print.js) ------------------------------------
@@ -831,8 +879,8 @@ $('#btnExportSql').addEventListener('click', async () => {
   showToast('ส่งออก .sql สำเร็จ');
 });
 
-['#btnOpenFile', '#btnOpenFile2', '#btnFileOpen'].forEach((id) => $(id).addEventListener('click', () => $('#fileInput').click()));
-$('#fileInput').addEventListener('change', (e) => handleOpenFile(e.target.files?.[0]));
+['#btnOpenFile', '#btnOpenFile2', '#btnFileOpen'].forEach((id) => $(id).addEventListener('click', () => openFromComputer()));
+$('#fileInput').addEventListener('change', (e) => { handleOpenFile(e.target.files?.[0]); e.target.value = ''; });
 ['#btnQuickSave', '#btnFileSave'].forEach((id) => $(id).addEventListener('click', () => saveXlsx(false)));
 $('#btnFileSaveDisk').addEventListener('click', () => saveXlsx(true));
 ['#btnExportPdf', '#btnFilePdf'].forEach((id) => $(id).addEventListener('click', exportPdf));
@@ -884,27 +932,40 @@ function initScreenTips() {
 // Complete Hotkeys (Ctrl + Command ⌘ + Arrow navigation)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { $$('.modal').forEach((m) => (m.hidden = true)); return; }
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod) {
-    const k = e.key.toLowerCase();
-    if (k === 'o') { e.preventDefault(); $('#fileInput').click(); return; }
-    if (k === 'n') { e.preventDefault(); openWorkbook(TEMPLATES.blank()); return; }
+  // Matched by the physical key (event.code): works with the Thai keyboard layout and
+  // with Cmd on a Mac as well as Ctrl on Windows and Linux.
+  const K = (key, o) => IngUnApp.is(e, key, o);
+  if (e.code === 'F12' && !$('#editorShell').hidden) { e.preventDefault(); saveXlsx(true); return; }
+  if (e.metaKey || e.ctrlKey) {
+    if (K('O')) { e.preventDefault(); openFromComputer(); return; }
+    if (K('N')) { e.preventDefault(); openWorkbook(TEMPLATES.blank()); return; }
+    // Typing in a cell or a box: its own undo and text shortcuts.
+    const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    if (K('A')) {
+      // Select all: the text being typed, or every cell; never the menus and toolbars.
+      if (typing) return;
+      e.preventDefault();
+      if ($('#editorShell').hidden) return;
+      allSelected = true;
+      highlightSelection();
+      return;
+    }
     if ($('#editorShell').hidden) return;
-    if (k === 's' && e.shiftKey) { e.preventDefault(); exportPdf(); }
-    else if (k === 's') { e.preventDefault(); saveXlsx(false); }
-    else if (k === 'p') { e.preventDefault(); printWorkbook(); }
-    else if (k === 'z' && e.shiftKey) { e.preventDefault(); redo(); }
-    else if (k === 'z') { e.preventDefault(); undo(); }
-    else if (k === 'y') { e.preventDefault(); redo(); }
-    else if (k === 'b') { e.preventDefault(); $('#btnBold').click(); }
-    else if (k === 'i') { e.preventDefault(); $('#btnItalic').click(); }
-    else if (k === 'f') { e.preventDefault(); $('#btnFindModal').click(); }
-    else if (k === 'l') { e.preventDefault(); mutateCell((c) => (c.align = 'left')); }
-    else if (k === 'e') { e.preventDefault(); mutateCell((c) => (c.align = 'center')); }
-    else if (k === 'r') { e.preventDefault(); mutateCell((c) => (c.align = 'right')); }
-    else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
-    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
-    else if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
+    if (K('S', { shift: true })) { e.preventDefault(); exportPdf(); }
+    else if (K('S')) { e.preventDefault(); saveXlsx(false); }
+    else if (K('P')) { e.preventDefault(); printWorkbook(); }
+    else if (typing) return;
+    else if (K('Z', { shift: true }) || K('Y')) { e.preventDefault(); redo(); }
+    else if (K('Z')) { e.preventDefault(); undo(); }
+    else if (K('B')) { e.preventDefault(); $('#btnBold').click(); }
+    else if (K('I')) { e.preventDefault(); $('#btnItalic').click(); }
+    else if (K('F')) { e.preventDefault(); $('#btnFindModal').click(); }
+    else if (K('L')) { e.preventDefault(); mutateCell((c) => (c.align = 'left')); }
+    else if (K('E')) { e.preventDefault(); mutateCell((c) => (c.align = 'center')); }
+    else if (K('R')) { e.preventDefault(); mutateCell((c) => (c.align = 'right')); }
+    else if (K('Equal') || K('Equal', { shift: true }) || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
+    else if (K('Minus') || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
+    else if (K('0') || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
     return;
   }
   if ($('#editorShell').hidden) return;
@@ -937,3 +998,10 @@ const h = new Date().getHours();
 $('#startGreeting').textContent = h < 12 ? 'สวัสดีตอนเช้า' : h < 18 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
 renderRecents();
 initScreenTips();
+
+// Closing the window with unsaved changes asks first (ingun-app.js).
+IngUnApp.guardClose({
+  isDirty: () => !$('#editorShell').hidden && savedState != null && stateNow() !== savedState,
+  save: () => saveXlsx(false),
+  name: () => $('#wbTitle').value.trim() || 'Book1',
+});

@@ -35,6 +35,8 @@ use std::io::{Cursor, Read, Write};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+#[path = "docx_picture.rs"]
+mod docx_picture;
 #[path = "docx_textbox.rs"]
 mod textbox;
 
@@ -299,7 +301,12 @@ fn drawing_xml(run: &KeanRun, media: &mut MediaSink) -> Option<String> {
         let y = (run.image_offset_y_px.unwrap_or(0.0) * EMU_PER_PX).round() as i64;
         let rel_h = run.image_rel_h.as_deref().unwrap_or("column");
         Some(format!(
-            r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="{rh}" behindDoc="{bd}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="{relh}"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{id}" name="Picture {id}"/><wp:cNvGraphicFramePr/>{g}</wp:anchor></w:drawing></w:r>"#,
+            r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="{rh}" behindDoc="{bd}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="{relh}"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>{wrap}<wp:docPr id="{id}" name="Picture {id}"/><wp:cNvGraphicFramePr/>{g}</wp:anchor></w:drawing></w:r>"#,
+            wrap = match run.image_wrap.as_deref() {
+                Some("square") => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+                Some("topbottom") => "<wp:wrapTopAndBottom/>",
+                _ => "<wp:wrapNone/>",
+            },
             rh = 251658240u32 + id,
             bd = if run.image_behind_doc { 1 } else { 0 },
             relh = esc(rel_h),
@@ -655,6 +662,7 @@ fn plain_paragraph(text: &str) -> KeanParagraph {
         source_index: None,
         source_unchanged: false,
         deleted_boxes: Vec::new(),
+        image_edits: Vec::new(),
     };
     p.style.align = TextAlign::Left;
     p
@@ -1250,6 +1258,9 @@ fn kept_original_pieces(p_xml: &str) -> (String, Option<(String, bool)>) {
 }
 
 fn regenerated_paragraph(orig_xml: &str, orig: Option<&KeanParagraph>, edited: &KeanParagraph, media: &mut MediaSink) -> String {
+    // Pictures the user moved, resized or rewrapped are patched in their own XML first.
+    let patched = docx_picture::patch_pictures(orig_xml, &edited.image_edits);
+    let orig_xml = patched.as_str();
     let ppr = patched_ppr(orig_xml, orig, edited);
     let (kept, page_break) = kept_original_pieces(orig_xml);
     let runs = paragraph_runs_xml(edited, media);

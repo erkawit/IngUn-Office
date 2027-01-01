@@ -170,11 +170,125 @@ const TEMPLATES = {
   },
 };
 
+// ================================================================
+// Undo / Redo, one step at a time
+// ================================================================
+// The browser's own undo only knows what it typed itself, so every change made by the
+// ribbon, the Thai layout or a picture would be skipped or undone half-way. Instead the
+// document is recorded after each change settles (typing is grouped until a short
+// pause), and Undo / Redo step through those records with the cursor put back.
+const KeanHistory = (() => {
+  const undo = [];
+  const redo = [];
+  let current = null;
+  let saved = null;
+  let timer = null;
+  let restoring = false;
+  const container = () => document.getElementById('pagesContainer');
+
+  // The document without display-only additions (Thai line fill, word marks, handles).
+  function clean() {
+    const c = container().cloneNode(true);
+    c.querySelectorAll('span.tdj').forEach((sp) => sp.replaceWith(...sp.childNodes));
+    c.querySelectorAll('.tb-ui, .img-ui').forEach((n) => n.remove());
+    c.querySelectorAll('.img-selected').forEach((n) => n.classList.remove('img-selected'));
+    return c.innerHTML.replace(/\u200B/g, '');
+  }
+  function caretPos() {
+    const sel = window.getSelection();
+    const root = container();
+    if (!sel || !sel.rangeCount || !root.contains(sel.anchorNode)) return null;
+    const r = document.createRange();
+    r.selectNodeContents(root);
+    r.setEnd(sel.anchorNode, sel.anchorOffset);
+    return r.toString().replace(/\u200B/g, '').length;
+  }
+  function setCaret(pos) {
+    if (pos == null) return;
+    const root = container();
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n, seen = 0;
+    while ((n = w.nextNode())) {
+      const vis = n.data.replace(/\u200B/g, '').length;
+      if (seen + vis >= pos) {
+        let k = 0, i = 0;
+        for (; i < n.length && k < pos - seen; i++) if (n.data[i] !== '\u200B') k++;
+        const el = n.parentElement?.closest('[contenteditable="true"]');
+        el?.focus({ preventScroll: true });
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        n.parentElement?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      seen += vis;
+    }
+  }
+  function record() {
+    clearTimeout(timer);
+    timer = null;
+    if (restoring || !container() || $('#editorShell').hidden) return;
+    const html = clean();
+    if (current && html === current.html) { current.caret = caretPos() ?? current.caret; return; }
+    if (current) {
+      undo.push(current);
+      if (undo.length > 100) undo.shift();
+      redo.length = 0;
+    }
+    current = { html, caret: caretPos() };
+  }
+  function apply(state) {
+    restoring = true;
+    container().innerHTML = state.html;
+    $$('.doc-page-inner').forEach((el) => el.setAttribute('contenteditable', 'true'));
+    setCaret(state.caret);
+    updateStats();
+    ThaiLayout.schedule(30);
+    // Let the layout's own changes pass before recording again.
+    setTimeout(() => { restoring = false; }, 60);
+  }
+  const H = {
+    reset() {
+      undo.length = 0;
+      redo.length = 0;
+      current = { html: clean(), caret: 0 };
+      saved = current.html;
+    },
+    schedule(ms = 500) {
+      if (restoring) return;
+      clearTimeout(timer);
+      timer = setTimeout(record, ms);
+    },
+    undo() {
+      record();
+      if (!undo.length) return showToast('ไม่มีรายการให้เลิกทำ');
+      redo.push(current);
+      current = undo.pop();
+      apply(current);
+    },
+    redo() {
+      record();
+      if (!redo.length) return showToast('ไม่มีรายการให้ทำซ้ำ');
+      undo.push(current);
+      current = redo.pop();
+      apply(current);
+    },
+    markSaved() { record(); saved = current ? current.html : clean(); },
+    isDirty() { return !$('#editorShell').hidden && saved != null && clean() !== saved; },
+  };
+  return H;
+})();
+
 function openEditor(title, html, customMargins) {
   $('#startScreen').hidden = true;
   $('#editorShell').hidden = false;
   $('#docTitle').value = title;
   $('#pagesContainer').innerHTML = html;
+  // Save goes back to the file just opened; anything else asks where the first time.
+  IngUnApp.path = IngUnApp.takeOpened();
   // A new or recent document has no original .docx behind it; handleOpenFile sets one.
   KeanDoc.forgetSource();
   applyMargins(customMargins || margins);
@@ -188,6 +302,7 @@ function openEditor(title, html, customMargins) {
   const firstEdit = $('.doc-page-inner');
   if (firstEdit) firstEdit.focus();
   ThaiLayout.schedule(50);
+  KeanHistory.reset();
 }
 
 function goHome() {
@@ -207,7 +322,7 @@ $$('.tpl-card').forEach((c) =>
 $$('.snav-btn[data-snav]').forEach((b) =>
   b.addEventListener('click', () => {
     $$('.snav-btn[data-snav]').forEach((x) => x.classList.toggle('active', x === b));
-    if (b.dataset.snav === 'open') $('#fileInput').click();
+    if (b.dataset.snav === 'open') openFromComputer();
     if (b.dataset.snav === 'new') openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins);
   })
 );
@@ -218,7 +333,7 @@ $$('.rectab').forEach((b) =>
     renderRecents();
   })
 );
-$('#startOpenFileBtn').addEventListener('click', () => $('#fileInput').click());
+$('#startOpenFileBtn').addEventListener('click', () => openFromComputer());
 $('#startSignInBtn').addEventListener('click', () => $('#accountModal').hidden = false);
 $('#startBtnAccount').addEventListener('click', () => $('#accountModal').hidden = false);
 $('#startBtnShortcuts').addEventListener('click', () => showShortcutsGuide());
@@ -654,6 +769,19 @@ function warnIfThaiFontMissing() {
   if (window.KeanOfficeTools) KeanOfficeTools.checkDocumentFonts();
 }
 
+// On a computer the system's Open dialog is used, so the file's place is known and Save
+// writes back to it (ingun-app.js); elsewhere the browser's file picker.
+async function openFromComputer() {
+  if (!IngUnApp.desktop) return $('#fileInput').click();
+  try {
+    const file = await IngUnApp.open('เอกสาร Word', ['docx', 'doc', 'docm', 'dotx', 'dotm', 'txt']);
+    if (file) await handleOpenFile(file);
+    IngUnApp.takeOpened(); // if the file could not be shown, the next document has no file
+  } catch (e) {
+    showToast(`เปิดไฟล์ไม่สำเร็จ: ${e}`);
+  }
+}
+
 async function handleOpenFile(file) {
   if (!file) return;
   const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -692,13 +820,19 @@ async function handleOpenFile(file) {
   }
 }
 
-async function saveDocx(toDownloads = false) {
+async function saveDocx(saveAs = false) {
   const doc = collectDoc();
   saveRecent(doc.title, $('#pagesContainer').innerHTML, 'บันทึกในเครื่อง');
-  if (!(await KeanEngine.available())) return showToast('บันทึกในรายการล่าสุดแล้ว (ส่งออก .docx ได้ในแอปหรือผ่านเว็บ IngUn Office)');
+  if (!(await KeanEngine.available())) { showToast('บันทึกในรายการล่าสุดแล้ว (ส่งออก .docx ได้ในแอปหรือผ่านเว็บ IngUn Office)'); return false; }
   try {
     const b64 = await engine('kean_export_docx', { doc });
-    if (toDownloads && invoke) {
+    if (IngUnApp.desktop) {
+      // Back to the file that is open (or, the first time, where the user chooses).
+      const dest = await IngUnApp.save({ title: doc.title, kind: 'docx', base64: b64, saveAs });
+      if (!dest) return false;
+      $('#docTitle').value = IngUnApp.titleFromPath(dest);
+      showToast(`บันทึกแล้วที่ ${dest}`);
+    } else if (saveAs && invoke) {
       const dest = await invoke('kean_save_file_dialog', { filename: `${doc.title}.docx`, base64Data: b64 });
       showToast(`บันทึกแล้วที่ ${dest}`);
     } else {
@@ -706,8 +840,11 @@ async function saveDocx(toDownloads = false) {
       showToast('บันทึก .docx สำเร็จ');
     }
     $('#saveStatus').textContent = 'บันทึกแล้ว';
+    KeanHistory.markSaved();
+    return true;
   } catch (e) {
     showToast(`บันทึกไม่สำเร็จ: ${e}`);
+    return false;
   }
 }
 
@@ -1143,7 +1280,7 @@ const COMMANDS = [
   ['พิมพ์เอกสาร (Print)', printDocument],
   ['บันทึก .docx', () => saveDocx(false)],
   ['ส่งออก PDF', exportPdf],
-  ['เปิดไฟล์ .docx/.doc', () => $('#fileInput').click()],
+  ['เปิดไฟล์ .docx/.doc', () => openFromComputer()],
   ['ตัดคำไทย ORST', runOrst],
   ['ค้นหาและแทนที่', () => ($('#findModal').hidden = false)],
   ['เพิ่มหน้าใหม่', addPage],
@@ -1183,7 +1320,79 @@ $('#btnDoReplaceAll').addEventListener('click', () => {
   $('#findModal').hidden = true;
   showToast(`แทนที่ “${f}” แล้ว`);
 });
-$('#btnSelectAll').addEventListener('click', () => document.execCommand('selectAll'));
+// Select all, as in Word: every page's text, never the menus and toolbars around them.
+// In a text box that is being typed in, only that box's text. Each page is a box of its
+// own, and a selection cannot cross from one box to the next, so while everything is
+// selected the pages are joined into one for the moment (the page numbers and
+// watermarks stay out of it); the first click, arrow or typed letter lets go again.
+let selectAllJoined = false;
+function leaveSelectAll() {
+  if (!selectAllJoined) return;
+  selectAllJoined = false;
+  const pc = $('#pagesContainer');
+  pc.removeAttribute('contenteditable');
+  pc.querySelectorAll('.doc-page-num, .doc-watermark').forEach((n) => n.removeAttribute('contenteditable'));
+}
+function selectAllDocument() {
+  const inners = $$('#pagesContainer .doc-page-inner');
+  if (!inners.length) return;
+  const last = inners[inners.length - 1];
+  if (inners.length > 1) {
+    const pc = $('#pagesContainer');
+    pc.querySelectorAll('.doc-page-num, .doc-watermark').forEach((n) => n.setAttribute('contenteditable', 'false'));
+    pc.setAttribute('contenteditable', 'true');
+    selectAllJoined = true;
+    pc.focus({ preventScroll: true });
+  } else if (document.activeElement !== inners[0]) {
+    inners[0].focus({ preventScroll: true });
+  }
+  const r = document.createRange();
+  r.setStart(inners[0], 0);
+  r.setEnd(last, last.childNodes.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+document.addEventListener('selectionchange', () => {
+  if (selectAllJoined && window.getSelection().isCollapsed) leaveSelectAll();
+});
+document.addEventListener('pointerdown', leaveSelectAll, true);
+document.addEventListener('keydown', (e) => {
+  if (!selectAllJoined) return;
+  if (['Shift', 'Control', 'Meta', 'Alt', 'CapsLock'].includes(e.key)) return;
+  if ((e.ctrlKey || e.metaKey) && !['KeyX', 'KeyV'].includes(e.code)) return; // copy, bold, font size...
+  if (e.key === 'Delete' || e.key === 'Backspace' || (e.ctrlKey || e.metaKey) && e.code === 'KeyX') {
+    // Everything goes, as in Word: one empty page is left.
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyX') document.execCommand('copy');
+    e.preventDefault();
+    leaveSelectAll();
+    const pages = $$('#pagesContainer .doc-page');
+    pages.slice(1).forEach((p) => p.remove());
+    const inner = pages[0].querySelector('.doc-page-inner');
+    inner.innerHTML = '<p><br></p>';
+    inner.focus();
+    const r = document.createRange();
+    r.setStart(inner.firstChild, 0);
+    r.collapse(true);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(r);
+    inner.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  // Anything else starts from the beginning of the document.
+  leaveSelectAll();
+  const first = $('#pagesContainer .doc-page-inner');
+  if (e.key.length === 1 || e.key === 'Enter' || (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    first.focus();
+    const r = document.createRange();
+    r.setStart(first, 0);
+    r.collapse(true);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(r);
+  }
+}, true);
+$('#btnSelectAll').addEventListener('click', selectAllDocument);
 $('#btnWordCountDlg').addEventListener('click', () => {
   const t = getAllText().trim();
   showToast(`หน้า: ${$$('.doc-page').length} • คำ: ${t ? t.split(/\s+/).length : 0} • อักขระ: ${t.replace(/\s/g,'').length}`);
@@ -1253,20 +1462,35 @@ $('#btnLogout').addEventListener('click', () => { cloudToken = ''; cloudUser = n
 $('#btnOpenBrowserMode').addEventListener('click', () => window.open('https://ingun-office.vercel.app/kean.html', '_blank', 'noopener,noreferrer'));
 
 // Wire core buttons & shortcuts
-['#btnOpenFile', '#btnFileOpen'].forEach((id) => $(id).addEventListener('click', () => $('#fileInput').click()));
-$('#fileInput').addEventListener('change', (e) => handleOpenFile(e.target.files?.[0]));
+['#btnOpenFile', '#btnFileOpen'].forEach((id) => $(id).addEventListener('click', () => openFromComputer()));
+$('#fileInput').addEventListener('change', (e) => { handleOpenFile(e.target.files?.[0]); e.target.value = ''; });
 ['#btnQuickSave', '#btnFileSave'].forEach((id) => $(id).addEventListener('click', () => saveDocx(false)));
 $('#btnFileSaveDisk').addEventListener('click', () => saveDocx(true));
 $('#btnExportPdf').addEventListener('click', exportPdf);
 $('#btnFilePdf').addEventListener('click', exportPdf);
 ['#btnPrint', '#btnFilePrint'].forEach((id) => $(id).addEventListener('click', printDocument));
-$('#btnFileNew').addEventListener('click', () => openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins));
-$('#btnUndo').addEventListener('click', () => document.execCommand('undo'));
-$('#btnRedo').addEventListener('click', () => document.execCommand('redo'));
+$('#btnFileNew').addEventListener('click', () => { openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins); });
+$('#btnUndo').addEventListener('click', () => KeanHistory.undo());
+$('#btnRedo').addEventListener('click', () => KeanHistory.redo());
 $('#btnCopy').addEventListener('click', () => document.execCommand('copy'));
 $('#btnCut').addEventListener('click', () => document.execCommand('cut'));
 $('#btnPaste').addEventListener('click', async () => { try { document.execCommand('insertText', false, await navigator.clipboard.readText()); } catch { showToast('ใช้ Cmd+V / Ctrl+V เพื่อวาง'); } });
 $$('[data-close]').forEach((b) => b.addEventListener('click', () => ($('#' + b.dataset.close).hidden = true)));
+
+// Every change of the document is recorded for Undo once it settles.
+new MutationObserver(() => KeanHistory.schedule(500)).observe($('#pagesContainer'), { childList: true, subtree: true, characterData: true, attributes: true });
+// Undo from the system's Edit menu (macOS) goes to the same history.
+$('#pagesContainer').addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'historyUndo') { e.preventDefault(); KeanHistory.undo(); }
+  else if (e.inputType === 'historyRedo') { e.preventDefault(); KeanHistory.redo(); }
+});
+
+// Closing the window with unsaved changes asks first.
+IngUnApp.guardClose({
+  isDirty: () => KeanHistory.isDirty(),
+  save: () => saveDocx(false),
+  name: () => $('#docTitle').value.trim() || 'Document1',
+});
 
 // AutoSave on edit
 $('#pagesContainer').addEventListener('input', () => {
@@ -1396,6 +1620,8 @@ function showShortcutsGuide() {
 }
 
 // Complete Keyboard Shortcuts (macOS Command ⌘ + Windows/Linux Ctrl)
+// Shortcuts are matched by the physical key (event.code), so they work with the Thai
+// keyboard layout and with Cmd on a Mac as well as Ctrl on Windows and Linux.
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     $$('.modal').forEach((m) => (m.hidden = true));
@@ -1403,26 +1629,42 @@ window.addEventListener('keydown', (e) => {
     $('#tellMeMenu').hidden = true;
     return;
   }
+  const K = (key, o) => IngUnApp.is(e, key, o);
+  if (e.code === 'F12' && !$('#editorShell').hidden) { e.preventDefault(); saveDocx(true); return; }
   if (!(e.metaKey || e.ctrlKey)) return;
-  const k = e.key.toLowerCase();
-  if (k === 'o') { e.preventDefault(); $('#fileInput').click(); return; }
-  if (k === 'n') { e.preventDefault(); openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins); return; }
+  if (K('O')) { e.preventDefault(); openFromComputer(); return; }
+  if (K('N')) { e.preventDefault(); openEditor('Document1', TEMPLATES.blank.html, TEMPLATES.blank.margins); return; }
+  const inField = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if (K('A')) {
+    if (inField) return; // the box's own text
+    const host = document.activeElement;
+    if (host?.isContentEditable && !host.classList.contains('doc-page-inner') && host.closest('#pagesContainer')) return; // a text box
+    e.preventDefault();
+    if (!$('#editorShell').hidden) selectAllDocument();
+    return;
+  }
   if ($('#editorShell').hidden) return;
 
-  if (k === 's' && e.shiftKey) { e.preventDefault(); exportPdf(); }
-  else if (k === 's') { e.preventDefault(); saveDocx(false); }
-  else if (k === 'p') { e.preventDefault(); printDocument(); }
-  else if (k === 'f' || k === 'h') { e.preventDefault(); $('#findModal').hidden = false; $('#findText').focus(); }
-  else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
-  else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
-  else if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
-  else if (e.key === ']') { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) + 1); }
-  else if (e.key === '[') { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) - 1); }
-  else if (k === 'l') { e.preventDefault(); applyAlignment('left'); }
-  else if (k === 'e') { e.preventDefault(); applyAlignment('center'); }
-  else if (k === 'r') { e.preventDefault(); applyAlignment('right'); }
-  else if (k === 'j') { e.preventDefault(); applyAlignment('thai'); }
-  else if (k === 'k') { e.preventDefault(); $('#btnInsertLink').click(); }
+  if (K('S', { shift: true })) { e.preventDefault(); exportPdf(); }
+  else if (K('S')) { e.preventDefault(); saveDocx(false); }
+  else if (K('P')) { e.preventDefault(); printDocument(); }
+  else if (!inField && (K('Z', { shift: true }) || K('Y'))) { e.preventDefault(); KeanHistory.redo(); }
+  else if (!inField && K('Z')) { e.preventDefault(); KeanHistory.undo(); }
+  else if (K('F') || K('H')) { e.preventDefault(); $('#findModal').hidden = false; $('#findText').focus(); }
+  else if (K('Equal') || K('Equal', { shift: true }) || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
+  else if (K('Minus') || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
+  else if (K('0') || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
+  else if (K('BracketRight')) { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) + 1); }
+  else if (K('BracketLeft')) { e.preventDefault(); applyExactSize((parseFloat($('#fontSize').value) || 16) - 1); }
+  else if (inField) return;
+  else if (K('B')) { e.preventDefault(); document.execCommand('bold'); syncRibbonFromCursor(); }
+  else if (K('I')) { e.preventDefault(); document.execCommand('italic'); syncRibbonFromCursor(); }
+  else if (K('U')) { e.preventDefault(); document.execCommand('underline'); syncRibbonFromCursor(); }
+  else if (K('L')) { e.preventDefault(); applyAlignment('left'); }
+  else if (K('E')) { e.preventDefault(); applyAlignment('center'); }
+  else if (K('R')) { e.preventDefault(); applyAlignment('right'); }
+  else if (K('J')) { e.preventDefault(); applyAlignment('thai'); }
+  else if (K('K')) { e.preventDefault(); $('#btnInsertLink').click(); }
 });
 
 // Ctrl / Cmd + Mouse Wheel smooth zoom
@@ -1449,4 +1691,9 @@ $('#pagesContainer').addEventListener('paste', (e) => {
 setGreeting();
 renderRecents();
 refreshAccountUi();
+if (IngUnApp.desktop) {
+  // On a computer this is Save As: choose a new place or name.
+  $('#btnFileSaveDisk').innerHTML = '<span>💾</span><small>บันทึก<br/>เป็น…</small>';
+  EXTRA_TIPS.btnFileSaveDisk = ['บันทึกเป็น', 'F12', 'บันทึกเอกสารเป็นไฟล์ใหม่ เลือกชื่อและที่เก็บเอง'];
+}
 initScreenTips();
