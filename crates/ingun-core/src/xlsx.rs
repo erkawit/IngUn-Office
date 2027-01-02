@@ -51,12 +51,173 @@ pub fn parse_cell_ref(cell_ref: &str) -> Option<(usize, usize)> {
 struct XfStyle {
     bold: bool,
     italic: bool,
+    underline: bool,
     font_size: Option<f32>,
-    align: TextAlign,
+    font_name: Option<String>,
+    color: Option<String>,
+    align: Option<TextAlign>,
+    valign: Option<String>,
     wrap_thai: bool,
     num_fmt: Option<String>,
     has_border: bool,
     bg: Option<String>,
+}
+
+#[derive(Default, Clone)]
+struct FontInfo {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    size: Option<f32>,
+    name: Option<String>,
+    color: Option<String>,
+}
+
+fn rgb_attr(e: &quick_xml::events::BytesStart<'_>) -> Option<String> {
+    for attr in e.attributes().flatten() {
+        if attr.key.as_ref() == b"rgb" {
+            let rgb = String::from_utf8_lossy(&attr.value).to_string();
+            if rgb.len() == 8 {
+                return Some(format!("#{}", &rgb[2..]));
+            }
+            if rgb.len() == 6 {
+                return Some(format!("#{rgb}"));
+            }
+        }
+    }
+    None
+}
+
+/// Styles of a workbook being written: each different look gets one `xf` entry.
+#[derive(Default)]
+struct StyleTable {
+    num_fmts: Vec<String>,
+    fonts: Vec<String>,
+    fills: Vec<String>,
+    xfs: Vec<String>,
+}
+
+impl StyleTable {
+    fn new() -> Self {
+        let mut t = StyleTable::default();
+        t.fonts.push(r#"<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>"#.into());
+        t.fills.push(r#"<fill><patternFill patternType="none"/></fill>"#.into());
+        t.fills.push(r#"<fill><patternFill patternType="gray125"/></fill>"#.into());
+        t.xfs.push(r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>"#.into());
+        t
+    }
+
+    fn index_of(list: &mut Vec<String>, item: String) -> usize {
+        if let Some(i) = list.iter().position(|x| *x == item) {
+            return i;
+        }
+        list.push(item);
+        list.len() - 1
+    }
+
+    fn num_fmt_id(&mut self, code: &str) -> usize {
+        match code {
+            "0" => 1,
+            "0.00" => 2,
+            "#,##0" => 3,
+            "#,##0.00" => 4,
+            "0%" => 9,
+            "0.00%" => 10,
+            "0.00E+00" => 11,
+            "@" => 49,
+            "General" | "general" | "" => 0,
+            _ => 164 + Self::index_of(&mut self.num_fmts, code.to_string()),
+        }
+    }
+
+    fn xf_for(&mut self, c: &KidCell) -> usize {
+        let plain = !c.bold && !c.italic && !c.underline && c.font_size.is_none() && c.font_family.is_none() && c.color.is_none() && c.bg.is_none() && !c.has_border
+            && c.num_fmt.is_none() && c.align.is_none() && c.valign.is_none() && !c.wrap_thai;
+        if plain {
+            return 0;
+        }
+        let mut font = String::from("<font>");
+        if c.bold {
+            font.push_str("<b/>");
+        }
+        if c.italic {
+            font.push_str("<i/>");
+        }
+        if c.underline {
+            font.push_str("<u/>");
+        }
+        // Kid sizes are screen pixels; Excel's are points.
+        font.push_str(&format!(r#"<sz val="{}"/>"#, c.font_size.map(|px| (px * 75.0).round() / 100.0).unwrap_or(11.0)));
+        if let Some(col) = c.color.as_deref().and_then(hex_rgb) {
+            font.push_str(&format!(r#"<color rgb="FF{col}"/>"#));
+        }
+        font.push_str(&format!(r#"<name val="{}"/>"#, xml_escape(c.font_family.as_deref().unwrap_or("Calibri"))));
+        font.push_str("</font>");
+        let font_id = Self::index_of(&mut self.fonts, font);
+        let fill_id = match c.bg.as_deref().and_then(hex_rgb) {
+            Some(rgb) => Self::index_of(&mut self.fills, format!(r#"<fill><patternFill patternType="solid"><fgColor rgb="FF{rgb}"/><bgColor indexed="64"/></patternFill></fill>"#)),
+            None => 0,
+        };
+        let border_id = if c.has_border { 1 } else { 0 };
+        let num_id = c.num_fmt.as_deref().map(|f| self.num_fmt_id(f)).unwrap_or(0);
+        let mut align = String::new();
+        if let Some(a) = c.align {
+            let h = match a {
+                TextAlign::Left => "left",
+                TextAlign::Center => "center",
+                TextAlign::Right => "right",
+                TextAlign::Justify => "justify",
+                TextAlign::ThaiDistribute | TextAlign::Distribute => "distributed",
+            };
+            align.push_str(&format!(r#" horizontal="{h}""#));
+        }
+        if let Some(v) = c.valign.as_deref() {
+            let v = match v {
+                "top" => "top",
+                "center" | "middle" => "center",
+                _ => "bottom",
+            };
+            align.push_str(&format!(r#" vertical="{v}""#));
+        }
+        if c.wrap_thai {
+            align.push_str(r#" wrapText="1""#);
+        }
+        let xf = format!(
+            r#"<xf numFmtId="{num_id}" fontId="{font_id}" fillId="{fill_id}" borderId="{border_id}" xfId="0"{}{}{}{}{}>{}</xf>"#,
+            if num_id > 0 { r#" applyNumberFormat="1""# } else { "" },
+            if font_id > 0 { r#" applyFont="1""# } else { "" },
+            if fill_id > 0 { r#" applyFill="1""# } else { "" },
+            if border_id > 0 { r#" applyBorder="1""# } else { "" },
+            if align.is_empty() { "" } else { r#" applyAlignment="1""# },
+            if align.is_empty() { String::new() } else { format!("<alignment{align}/>") },
+        );
+        Self::index_of(&mut self.xfs, xf)
+    }
+
+    fn xml(&self) -> String {
+        let mut x = String::from(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#);
+        if !self.num_fmts.is_empty() {
+            x.push_str(&format!(r#"<numFmts count="{}">"#, self.num_fmts.len()));
+            for (i, f) in self.num_fmts.iter().enumerate() {
+                x.push_str(&format!(r#"<numFmt numFmtId="{}" formatCode="{}"/>"#, 164 + i, xml_escape(f)));
+            }
+            x.push_str("</numFmts>");
+        }
+        x.push_str(&format!(r#"<fonts count="{}">{}</fonts>"#, self.fonts.len(), self.fonts.concat()));
+        x.push_str(&format!(r#"<fills count="{}">{}</fills>"#, self.fills.len(), self.fills.concat()));
+        x.push_str(r#"<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>"#);
+        x.push_str(r#"<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>"#);
+        x.push_str(&format!(r#"<cellXfs count="{}">{}</cellXfs>"#, self.xfs.len(), self.xfs.concat()));
+        x.push_str(r#"<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#);
+        x
+    }
+}
+
+/// "#1a2b3c" or "1A2B3C" → "1A2B3C".
+fn hex_rgb(s: &str) -> Option<String> {
+    let t = s.trim().trim_start_matches('#');
+    (t.len() == 6 && t.chars().all(|c| c.is_ascii_hexdigit())).then(|| t.to_ascii_uppercase())
 }
 
 /// Writes a valid OOXML `.xlsx` (usable for `.xlsm`/`.xltx`/`.xltm`) workbook.
@@ -70,6 +231,7 @@ pub fn write_xlsx(wb: &KidWorkbook) -> Result<Vec<u8>> {
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>"#,
     );
     for i in 0..wb.sheets.len() {
@@ -128,8 +290,15 @@ pub fn write_xlsx(wb: &KidWorkbook) -> Result<Vec<u8>> {
             idx, idx
         ));
     }
-    wb_xml.push_str("</sheets></workbook>");
+    // Excel and LibreOffice work out every formula when the file opens, so the values
+    // are always current.
+    wb_xml.push_str(r#"</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>"#);
+    wb_rels.push_str(&format!(
+        r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#,
+        wb.sheets.len() + 1
+    ));
     wb_rels.push_str("</Relationships>");
+    let mut styles = StyleTable::new();
 
     zip.start_file("xl/workbook.xml", opts)?;
     zip.write_all(wb_xml.as_bytes())?;
@@ -145,32 +314,45 @@ pub fn write_xlsx(wb: &KidWorkbook) -> Result<Vec<u8>> {
         }
         let mut sx = String::from(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#,
         );
-        for (r, mut cols) in by_row {
+        // Column widths: Kid keeps pixels; Excel counts characters of the default font
+        // (7 pixels each, plus 5 of padding).
+        if !sheet.col_widths.is_empty() {
+            sx.push_str("<cols>");
+            for (c, px) in &sheet.col_widths {
+                let chars = ((*px as f64 - 5.0) / 7.0).max(0.5);
+                sx.push_str(&format!(r#"<col min="{0}" max="{0}" width="{1:.2}" customWidth="1"/>"#, c + 1, chars + 0.71));
+            }
+            sx.push_str("</cols>");
+        }
+        sx.push_str("<sheetData>");
+        let mut rows: std::collections::BTreeSet<usize> = by_row.keys().copied().collect();
+        rows.extend(sheet.row_heights.keys().copied());
+        for r in rows {
+            let mut cols = by_row.remove(&r).unwrap_or_default();
             cols.sort_by_key(|(c, _, _)| *c);
-            sx.push_str(&format!(r#"<row r="{}">"#, r + 1));
+            match sheet.row_heights.get(&r) {
+                // Pixels to points.
+                Some(px) => sx.push_str(&format!(r#"<row r="{}" ht="{:.2}" customHeight="1">"#, r + 1, *px as f64 * 0.75)),
+                None => sx.push_str(&format!(r#"<row r="{}">"#, r + 1)),
+            }
             for (_, addr, cell) in cols {
-                if cell.raw.starts_with('=') {
-                    let formula = &cell.raw[1..];
-                    if let Ok(num) = cell.value.parse::<f64>() {
-                        sx.push_str(&format!(r#"<c r="{}"><f>{}</f><v>{}</v></c>"#, addr, xml_escape(formula), num));
-                    } else {
-                        sx.push_str(&format!(
-                            r#"<c r="{}" t="str"><f>{}</f><v>{}</v></c>"#,
-                            addr,
-                            xml_escape(formula),
-                            xml_escape(&cell.value)
-                        ));
-                    }
-                } else if let Ok(num) = cell.raw.trim().parse::<f64>() {
-                    sx.push_str(&format!(r#"<c r="{}"><v>{}</v></c>"#, addr, num));
+                let xf = styles.xf_for(cell);
+                let s_attr = if xf > 0 { format!(r#" s="{xf}""#) } else { String::new() };
+                let raw = cell.raw.as_str();
+                if let Some(formula) = raw.strip_prefix('=') {
+                    sx.push_str(&format!(r#"<c r="{}"{}><f>{}</f></c>"#, addr, s_attr, xml_escape(formula)));
+                } else if raw.is_empty() {
+                    sx.push_str(&format!(r#"<c r="{}"{}/>"#, addr, s_attr));
+                } else if let Some(num) = typed_number(raw) {
+                    sx.push_str(&format!(r#"<c r="{}"{}><v>{}</v></c>"#, addr, s_attr, num));
+                } else if raw.eq_ignore_ascii_case("TRUE") || raw.eq_ignore_ascii_case("FALSE") {
+                    sx.push_str(&format!(r#"<c r="{}"{} t="b"><v>{}</v></c>"#, addr, s_attr, if raw.eq_ignore_ascii_case("TRUE") { 1 } else { 0 }));
                 } else {
-                    sx.push_str(&format!(
-                        r#"<c r="{}" t="inlineStr"><is><t>{}</t></is></c>"#,
-                        addr,
-                        xml_escape(&cell.raw)
-                    ));
+                    let text = raw.strip_prefix('\'').unwrap_or(raw);
+                    let space = if text.starts_with(' ') || text.ends_with(' ') || text.contains('\n') { r#" xml:space="preserve""# } else { "" };
+                    sx.push_str(&format!(r#"<c r="{}"{} t="inlineStr"><is><t{}>{}</t></is></c>"#, addr, s_attr, space, xml_escape(text)));
                 }
             }
             sx.push_str("</row>");
@@ -190,7 +372,33 @@ pub fn write_xlsx(wb: &KidWorkbook) -> Result<Vec<u8>> {
         zip.write_all(sx.as_bytes())?;
     }
 
+    zip.start_file("xl/styles.xml", opts)?;
+    zip.write_all(styles.xml().as_bytes())?;
+
     Ok(zip.finish()?.into_inner())
+}
+
+/// A typed number as Excel stores it: `1,234.5` → 1234.5. Text such as `007` or
+/// `1/2/2567` stays text.
+fn typed_number(raw: &str) -> Option<f64> {
+    let t = raw.trim();
+    if t.starts_with('\'') || t.is_empty() {
+        return None;
+    }
+    // A leading zero (other than 0.x) means a code such as 007, kept as text.
+    let digits = t.trim_start_matches('-');
+    if digits.len() > 1 && digits.starts_with('0') && !digits.starts_with("0.") {
+        return None;
+    }
+    let cleaned: String = t.chars().filter(|c| *c != ',').collect();
+    if t.contains(',') {
+        let int_part = t.split('.').next().unwrap_or("").trim_start_matches('-');
+        let groups: Vec<&str> = int_part.split(',').collect();
+        if groups[0].is_empty() || groups[0].len() > 3 || groups[1..].iter().any(|g| g.len() != 3) {
+            return None;
+        }
+    }
+    cleaned.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 /// Reads `.xlsx`/`.xlsm`/`.xltx`/`.xltm` archive preserving:
@@ -251,12 +459,12 @@ fn read_styles(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<XfStyle>> 
     archive.by_name("xl/styles.xml")?.read_to_string(&mut xml)?;
     let mut reader = Reader::from_str(&xml);
     let mut num_fmts: HashMap<u32, String> = HashMap::new();
-    let mut fonts: Vec<(bool, bool, Option<f32>)> = Vec::new();
+    let mut fonts: Vec<FontInfo> = Vec::new();
     let mut fills: Vec<Option<String>> = Vec::new();
     let mut in_cell_xfs = false;
     let mut in_fonts = false;
     let mut in_fills = false;
-    let mut cur_font = (false, false, None);
+    let mut cur_font = FontInfo::default();
     let mut cur_fill: Option<String> = None;
     let mut xfs: Vec<XfStyle> = Vec::new();
     let mut cur_xf: Option<XfStyle> = None;
@@ -267,7 +475,7 @@ fn read_styles(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<XfStyle>> 
                 let name = String::from_utf8_lossy(local_name(e.name().as_ref())).to_string();
                 match name.as_str() {
                     "fonts" => in_fonts = true,
-                    "font" if in_fonts => cur_font = (false, false, None),
+                    "font" if in_fonts => cur_font = FontInfo::default(),
                     "fills" => in_fills = true,
                     "fill" if in_fills => cur_fill = None,
                     "cellXfs" => in_cell_xfs = true,
@@ -293,12 +501,27 @@ fn read_styles(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<XfStyle>> 
                             num_fmts.insert(i, c);
                         }
                     }
-                    "b" if in_fonts => cur_font.0 = true,
-                    "i" if in_fonts => cur_font.1 = true,
+                    "b" if in_fonts => cur_font.bold = !matches!(e.try_get_attribute("val").ok().flatten().map(|a| a.value.into_owned()), Some(v) if v == b"0" || v == b"false"),
+                    "i" if in_fonts => cur_font.italic = !matches!(e.try_get_attribute("val").ok().flatten().map(|a| a.value.into_owned()), Some(v) if v == b"0" || v == b"false"),
+                    "u" if in_fonts => cur_font.underline = !matches!(e.try_get_attribute("val").ok().flatten().map(|a| a.value.into_owned()), Some(v) if v == b"none"),
                     "sz" if in_fonts => {
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"val" {
-                                cur_font.2 = String::from_utf8_lossy(&attr.value).parse::<f32>().ok();
+                                cur_font.size = String::from_utf8_lossy(&attr.value).parse::<f32>().ok();
+                            }
+                        }
+                    }
+                    "name" if in_fonts => {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"val" {
+                                cur_font.name = Some(String::from_utf8_lossy(&attr.value).to_string());
+                            }
+                        }
+                    }
+                    "color" if in_fonts => {
+                        if let Some(c) = rgb_attr(&e) {
+                            if c != "#000000" {
+                                cur_font.color = Some(c);
                             }
                         }
                     }
@@ -322,7 +545,7 @@ fn read_styles(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<XfStyle>> 
             Ok(Event::End(e)) => {
                 let name = String::from_utf8_lossy(local_name(e.name().as_ref())).to_string();
                 match name.as_str() {
-                    "font" if in_fonts => fonts.push(cur_font),
+                    "font" if in_fonts => fonts.push(std::mem::take(&mut cur_font)),
                     "fonts" => in_fonts = false,
                     "fill" if in_fills => fills.push(cur_fill.take()),
                     "fills" => in_fills = false,
@@ -345,7 +568,7 @@ fn read_styles(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<XfStyle>> 
 fn build_xf_base(
     e: &quick_xml::events::BytesStart<'_>,
     num_fmts: &HashMap<u32, String>,
-    fonts: &[(bool, bool, Option<f32>)],
+    fonts: &[FontInfo],
     fills: &[Option<String>],
 ) -> XfStyle {
     let mut xf = XfStyle::default();
@@ -358,10 +581,14 @@ fn build_xf_base(
             }
             b"fontId" => {
                 if let Ok(id) = String::from_utf8_lossy(&attr.value).parse::<usize>() {
-                    if let Some((b, i, sz)) = fonts.get(id) {
-                        xf.bold = *b;
-                        xf.italic = *i;
-                        xf.font_size = *sz;
+                    if let Some(f) = fonts.get(id) {
+                        xf.bold = f.bold;
+                        xf.italic = f.italic;
+                        xf.underline = f.underline;
+                        // Points to the pixels Kid shows, leaving Excel's 11 pt default alone.
+                        xf.font_size = f.size.filter(|pt| (*pt - 11.0).abs() > 0.01).map(|pt| (pt / 0.75 * 10.0).round() / 10.0);
+                        xf.font_name = f.name.clone().filter(|n| n != "Calibri");
+                        xf.color = f.color.clone();
                     }
                 }
             }
@@ -389,11 +616,20 @@ fn apply_xf_align(e: &quick_xml::events::BytesStart<'_>, xf: &mut XfStyle) {
             b"horizontal" => {
                 let v = String::from_utf8_lossy(&attr.value);
                 xf.align = match v.as_ref() {
-                    "center" => TextAlign::Center,
-                    "right" => TextAlign::Right,
-                    "justify" => TextAlign::Justify,
-                    "distributed" => TextAlign::ThaiDistribute,
-                    _ => TextAlign::Left,
+                    "center" | "centerContinuous" => Some(TextAlign::Center),
+                    "right" => Some(TextAlign::Right),
+                    "justify" => Some(TextAlign::Justify),
+                    "distributed" => Some(TextAlign::ThaiDistribute),
+                    "left" => Some(TextAlign::Left),
+                    _ => None,
+                };
+            }
+            b"vertical" => {
+                let v = String::from_utf8_lossy(&attr.value);
+                xf.valign = match v.as_ref() {
+                    "top" => Some("top".into()),
+                    "center" | "distributed" | "justify" => Some("center".into()),
+                    _ => None,
                 };
             }
             b"wrapText" => {
@@ -609,13 +845,17 @@ fn parse_worksheet_full(
                                 value: display,
                                 bold: st.bold,
                                 italic: st.italic,
-                                color: None,
+                                underline: st.underline,
+                                font_family: st.font_name,
+                                valign: st.valign,
+                                color: st.color,
                                 bg: st.bg,
                                 align: st.align,
                                 wrap_thai: st.wrap_thai,
                                 num_fmt: st.num_fmt,
                                 font_size: st.font_size,
                                 has_border: st.has_border,
+                                ..Default::default()
                             },
                         );
                     }
@@ -704,11 +944,12 @@ pub fn import_sql_to_workbook(sql: &str, title: &str) -> KidWorkbook {
                                 italic: false,
                                 color: None,
                                 bg: Some("#dcfce7".to_string()),
-                                align: TextAlign::Center,
+                                align: Some(TextAlign::Center),
                                 wrap_thai: true,
                                 num_fmt: None,
                                 font_size: None,
                                 has_border: true,
+                                ..Default::default()
                             },
                         );
                     }
@@ -733,11 +974,12 @@ pub fn import_sql_to_workbook(sql: &str, title: &str) -> KidWorkbook {
                             italic: false,
                             color: None,
                             bg: None,
-                            align: TextAlign::Left,
+                            align: Some(TextAlign::Left),
                             wrap_thai: true,
                             num_fmt: None,
                             font_size: None,
                             has_border: true,
+                            ..Default::default()
                         },
                     );
                 }

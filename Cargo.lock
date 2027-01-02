@@ -1769,7 +1769,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-core"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-desktop"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "fontdb",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-kean"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1834,14 +1834,15 @@ dependencies = [
 
 [[package]]
 name = "ingun-kid-engine"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
+ "chrono",
  "serde",
 ]
 
 [[package]]
 name = "ingun-kui"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "ingun-core",
@@ -1856,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-office"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "chrono",
  "ingun-core",
@@ -1871,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-server"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "axum",
@@ -1890,7 +1891,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-setup"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "serde",
  "serde_json",
@@ -1900,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "ingun-thai"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "icu_segmenter",
  "serde",

@@ -50,7 +50,8 @@ function makeCell(raw, value = raw, opts = {}) {
     raw: String(raw ?? ''), value: String(value ?? ''),
     bold: !!opts.bold, italic: !!opts.italic,
     color: opts.color || null, bg: opts.bg || null,
-    align: opts.align || 'left', wrap_thai: opts.wrap_thai ?? true,
+    // No alignment set is Excel's General (numbers right, text left); no wrapping.
+    align: opts.align || null, wrap_thai: opts.wrap_thai ?? false,
     num_fmt: opts.num_fmt || null, font_size: opts.font_size || null,
     font_family: opts.font_family || null,
     has_border: opts.has_border ?? false,
@@ -119,6 +120,9 @@ let selectedAddr = 'A1';
 // Ctrl+A (Cmd+A on a Mac) selects every cell of the sheet, as in Excel: formatting and
 // Delete then apply to all of them. A click or an arrow key selects one cell again.
 let allSelected = false;
+// The far corner of a range, as in Excel: the active cell stays where the selection
+// started, and Shift+click, a drag or Shift+arrows move this corner.
+let selEnd = null;
 let displayCols = 18;
 let displayRows = 50;
 let zoomPct = 100;
@@ -184,6 +188,8 @@ function openWorkbook(wb) {
   workbook = JSON.parse(JSON.stringify(wb));
   activeSheetIdx = 0;
   selectedAddr = 'A1';
+  selEnd = null;
+  allSelected = false;
   const s = activeSheet();
   displayCols = Math.max(16, s.max_col || 16);
   displayRows = Math.max(45, s.max_row || 45);
@@ -262,6 +268,12 @@ function buildMergeMaps(sheet) {
   return { origin, skip };
 }
 
+function isNumericShown(cell) {
+  const v = String(cell.value ?? '').trim();
+  if (!v) return false;
+  return /^[-+(]?[฿$]?[\d,]*\.?\d+(E[-+]?\d+)?%?\)?$/i.test(v) || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(v);
+}
+
 function renderGrid() {
   const sheet = activeSheet();
   displayCols = Math.max(displayCols, sheet.max_col || 0, 14);
@@ -293,6 +305,10 @@ function renderGrid() {
       }
       const cls = [];
       if (addr === selectedAddr) cls.push('selected');
+      // Numbers sit on the right when no alignment is set, as in Excel.
+      if (cell && !cell.align && isNumericShown(cell)) cls.push('num');
+      // Errors and TRUE/FALSE sit in the middle, as in Excel's General alignment.
+      else if (cell && !cell.align && /^(#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CYCLE!)|TRUE|FALSE)$/.test(String(cell.value ?? ''))) cls.push('ctr');
       if (cell?.has_border) cls.push('has-border');
       if (cell?.wrap_thai) cls.push('wrap-thai');
 
@@ -302,10 +318,28 @@ function renderGrid() {
       if (cell?.bg) st.push(`background:${cell.bg}`);
       if (cell?.color) st.push(`color:${cell.color}`);
       if (cell?.align) st.push(`text-align:${cell.align === 'thai_distribute' ? 'justify' : cell.align}`);
+      if (cell?.valign) st.push(`vertical-align:${cell.valign === 'center' ? 'middle' : cell.valign}`);
+      if (cell?.underline) st.push('text-decoration:underline');
       if (cell?.font_size) st.push(`font-size:${cell.font_size * scale}px`);
       if (cell?.font_family) st.push(`font-family:'${cell.font_family}',sans-serif`);
 
-      html += `<td ${attrs.join(' ')} class="${cls.join(' ')}" style="${st.join(';')}">${cell ? escapeHtml(cell.value) : ''}</td>`;
+      // Text runs on over empty cells to its right, as in Excel.
+      let inner = cell ? escapeHtml(cell.value) : '';
+      if (cell && inner && !merge && !cell.wrap_thai && (!cell.align || cell.align === 'left') && !isNumericShown(cell)) {
+        const own = sheet.col_widths?.[c] || 96;
+        let w = own;
+        for (let cc = c + 1; cc < Math.min(displayCols, c + 16); cc++) {
+          const k2 = `${r},${cc}`;
+          const nb = sheet.cells[`${colLetters(cc)}${r + 1}`];
+          if ((nb && String(nb.value ?? '') !== '') || skip.has(k2) || origin.has(k2)) break;
+          w += sheet.col_widths?.[cc] || 96;
+        }
+        if (w > own) {
+          cls.push('ovf');
+          inner = `<span class="ov" style="width:${Math.round((w - 10) * scale)}px">${inner}</span>`;
+        }
+      }
+      html += `<td ${attrs.join(' ')} class="${cls.join(' ')}" style="${st.join(';')}">${inner}</td>`;
     }
     html += '</tr>';
   }
@@ -317,48 +351,92 @@ function renderGrid() {
   highlightSelection();
 }
 
+// Drag a column's right edge (or a row's lower edge) to resize it, as in Excel; when
+// several whole columns or rows are selected they all take the new size. Double-click
+// the edge to fit the contents.
+function selectedWhole(kind, idx) {
+  const b = selBox();
+  const whole = kind === 'col' ? (b.r1 === 0 && b.r2 >= displayRows - 1) : (b.c1 === 0 && b.c2 >= displayCols - 1);
+  const [lo, hi] = kind === 'col' ? [b.c1, b.c2] : [b.r1, b.r2];
+  if (whole && idx >= lo && idx <= hi) return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  return [idx];
+}
+function autoFit(kind, idx) {
+  const s = activeSheet();
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:inherit';
+  $('#excelGrid').appendChild(probe);
+  let best = kind === 'col' ? 36 : 18;
+  for (const [addr, cell] of Object.entries(s.cells)) {
+    const { r, c } = cellRC(addr);
+    if ((kind === 'col' ? c : r) !== idx || !String(cell.value ?? '')) continue;
+    // Merged cells do not count, as in Excel.
+    if ((s.merges || []).some((m) => r >= m.start_row && r <= m.end_row && c >= m.start_col && c <= m.end_col && (m.end_col > m.start_col || m.end_row > m.start_row))) continue;
+    probe.style.fontWeight = cell.bold ? '700' : '400';
+    probe.style.fontSize = `${cell.font_size || 14}px`;
+    probe.style.fontFamily = cell.font_family ? `'${cell.font_family}',sans-serif` : '';
+    probe.textContent = String(cell.value);
+    const rect = probe.getBoundingClientRect();
+    best = Math.max(best, kind === 'col' ? Math.ceil(rect.width) + 14 : Math.ceil(rect.height) + 6);
+  }
+  probe.remove();
+  return Math.min(kind === 'col' ? 600 : 300, best);
+}
 function bindHeaderResizers() {
-  $$('[data-cresize]').forEach((h) => h.addEventListener('mousedown', (ev) => {
-    ev.preventDefault(); ev.stopPropagation();
-    const c = Number(h.dataset.cresize);
-    const th = h.parentElement;
-    const startX = ev.clientX;
-    const startW = activeSheet().col_widths?.[c] || (th.getBoundingClientRect().width / (zoomPct / 100));
-    const guide = $('#resizeGuideV');
-    guide.hidden = false;
-    const onMove = (me) => { guide.style.left = `${me.clientX}px`; };
-    const onUp = (me) => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      guide.hidden = true;
-      if (!activeSheet().col_widths) activeSheet().col_widths = {};
-      activeSheet().col_widths[c] = Math.max(36, Math.round(startW + (me.clientX - startX) / (zoomPct / 100)));
+  const bind = (kind) => $$(kind === 'col' ? '[data-cresize]' : '[data-rresize]').forEach((h) => {
+    const idx = Number(kind === 'col' ? h.dataset.cresize : h.dataset.rresize);
+    h.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      h.setPointerCapture?.(ev.pointerId);
+      const s = activeSheet();
+      const key = kind === 'col' ? 'col_widths' : 'row_heights';
+      if (!s[key]) s[key] = {};
+      const targets = selectedWhole(kind, idx);
+      const start = kind === 'col' ? ev.clientX : ev.clientY;
+      const cellEl = kind === 'col' ? h.parentElement : h.closest('tr');
+      const startSize = s[key][idx] || ((kind === 'col' ? cellEl.getBoundingClientRect().width : cellEl.getBoundingClientRect().height) / (zoomPct / 100));
+      let moved = false;
+      pushUndo();
+      const onMove = (me) => {
+        const d = ((kind === 'col' ? me.clientX : me.clientY) - start) / (zoomPct / 100);
+        if (Math.abs(d) < 1 && !moved) return;
+        moved = true;
+        const size = Math.max(kind === 'col' ? 8 : 8, Math.round(startSize + d));
+        for (const t of targets) s[key][t] = size;
+        // Live: change only the sizes, without drawing the grid again.
+        const scale = zoomPct / 100;
+        if (kind === 'col') {
+          const cols = $$('#excelGrid colgroup col');
+          for (const t of targets) if (cols[t + 1]) cols[t + 1].style.width = `${Math.round(size * scale)}px`;
+        } else {
+          for (const t of targets) { const tr = document.querySelector(`[data-row-hdr="${t}"]`)?.closest('tr'); if (tr) tr.style.height = `${Math.round(size * scale)}px`; }
+        }
+        placeFillHandle();
+        const label = kind === 'col' ? `กว้าง: ${size} พิกเซล` : `สูง: ${size} พิกเซล`;
+        $('#sbStats').textContent = label;
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (!moved) { undoStack.pop(); return; }
+        buildRulers();
+        highlightSelection();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    h.addEventListener('dblclick', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      pushUndo();
+      const s = activeSheet();
+      const key = kind === 'col' ? 'col_widths' : 'row_heights';
+      if (!s[key]) s[key] = {};
+      for (const t of selectedWhole(kind, idx)) s[key][t] = autoFit(kind, t);
       renderGrid();
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }));
-
-  $$('[data-rresize]').forEach((h) => h.addEventListener('mousedown', (ev) => {
-    ev.preventDefault(); ev.stopPropagation();
-    const r = Number(h.dataset.rresize);
-    const tr = h.closest('tr');
-    const startY = ev.clientY;
-    const startH = activeSheet().row_heights?.[r] || (tr.getBoundingClientRect().height / (zoomPct / 100));
-    const guide = $('#resizeGuideH');
-    guide.hidden = false;
-    const onMove = (me) => { guide.style.top = `${me.clientY}px`; };
-    const onUp = (me) => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      guide.hidden = true;
-      if (!activeSheet().row_heights) activeSheet().row_heights = {};
-      activeSheet().row_heights[r] = Math.max(18, Math.round(startH + (me.clientY - startY) / (zoomPct / 100)));
-      renderGrid();
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }));
+    });
+  });
+  bind('col');
+  bind('row');
 }
 
 function renderSheetTabs() {
@@ -369,21 +447,117 @@ function renderSheetTabs() {
     displayCols = Math.max(14, s.max_col || 14);
     displayRows = Math.max(40, s.max_row || 40);
     selectedAddr = 'A1';
+    selEnd = null;
+    allSelected = false;
     renderGrid();
   }));
 }
 
+// ---- Ranges, as in Excel -------------------------------------------------------
+function cellRC(addr) { return parseAddr(addr); }
+function rcAddr(r, c) { return `${colLetters(c)}${r + 1}`; }
+/** The selected rectangle, grown to take in any merged cell it touches. */
+function selBox() {
+  if (allSelected) return { r1: 0, c1: 0, r2: displayRows - 1, c2: displayCols - 1 };
+  const a = cellRC(selectedAddr);
+  const b = cellRC(selEnd || selectedAddr);
+  const box = { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+  const merges = activeSheet().merges || [];
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const m of merges) {
+      const touches = m.start_row <= box.r2 && m.end_row >= box.r1 && m.start_col <= box.c2 && m.end_col >= box.c1;
+      if (!touches) continue;
+      if (m.start_row < box.r1) { box.r1 = m.start_row; grown = true; }
+      if (m.end_row > box.r2) { box.r2 = m.end_row; grown = true; }
+      if (m.start_col < box.c1) { box.c1 = m.start_col; grown = true; }
+      if (m.end_col > box.c2) { box.c2 = m.end_col; grown = true; }
+    }
+  }
+  return box;
+}
+function boxIsOneCell(box = selBox()) {
+  if (box.r1 === box.r2 && box.c1 === box.c2) return true;
+  return (activeSheet().merges || []).some((m) => m.start_row === box.r1 && m.start_col === box.c1 && m.end_row === box.r2 && m.end_col === box.c2);
+}
+function boxLabel(box = selBox()) {
+  return boxIsOneCell(box) ? selectedAddr : `${rcAddr(box.r1, box.c1)}:${rcAddr(box.r2, box.c2)}`;
+}
+/** Calls fn(addr, r, c) for every cell of the selection (cut to the rows and columns shown). */
+function forEachSelected(fn) {
+  const b = selBox();
+  for (let r = b.r1; r <= Math.min(b.r2, displayRows - 1); r++) for (let c = b.c1; c <= Math.min(b.c2, displayCols - 1); c++) fn(rcAddr(r, c), r, c);
+}
+function selectCell(addr, extend = false) {
+  allSelected = false;
+  if (extend) selEnd = addr;
+  else { selectedAddr = addr; selEnd = null; }
+  highlightSelection();
+}
+function activeCell() { return activeSheet().cells[selectedAddr]; }
+
+// Formulas keep pointing at the right cells when copied, filled or when rows and
+// columns are inserted or deleted, as in Excel. `$` keeps a row or column fixed.
+function mapRefs(formula, fn) {
+  if (!String(formula).startsWith('=')) return formula;
+  // Leave "text" and 'sheet names' as they are.
+  const parts = String(formula).split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/);
+  return parts.map((part, i) => {
+    if (i % 2 === 1) return part;
+    return part.replace(/(^|[^A-Za-z0-9_.$\u0E00-\u0E7F])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/g, (m, pre, ca, col, ra, row) => {
+      let c = 0;
+      for (const ch of col.toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+      const out = fn({ r: Number(row) - 1, c: c - 1, rowAbs: !!ra, colAbs: !!ca });
+      if (!out) return `${pre}#REF!`;
+      return `${pre}${ca}${colLetters(out.c)}${ra}${out.r + 1}`;
+    });
+  }).join('');
+}
+function shiftFormula(formula, dr, dc) {
+  return mapRefs(formula, (ref) => {
+    const r = ref.rowAbs ? ref.r : ref.r + dr;
+    const c = ref.colAbs ? ref.c : ref.c + dc;
+    return r < 0 || c < 0 ? null : { r, c };
+  });
+}
+
+function rangeStats() {
+  const box = selBox();
+  if (boxIsOneCell(box)) return null;
+  let sum = 0, nums = 0, count = 0;
+  const cells = activeSheet().cells;
+  for (const [addr, cell] of Object.entries(cells)) {
+    const { r, c } = cellRC(addr);
+    if (r < box.r1 || r > box.r2 || c < box.c1 || c > box.c2) continue;
+    if (cell.value === '' || cell.value == null) continue;
+    count++;
+    const n = Number(String(cell.raw ?? '').startsWith('=') ? String(cell.value).replace(/,/g, '') : String(cell.raw).replace(/,/g, ''));
+    if (String(cell.value).trim() !== '' && !isNaN(n)) { sum += n; nums++; }
+  }
+  return { sum, nums, count };
+}
+
 function highlightSelection() {
   $('#excelGrid').classList.toggle('all-selected', allSelected);
-  $$('#excelGrid td.selected').forEach((td) => td.classList.remove('selected'));
-  $$('#excelGrid th.active-hdr').forEach((th) => th.classList.remove('active-hdr'));
-  const td = document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`);
-  if (td) {
-    td.classList.add('selected');
-    document.querySelector(`[data-row-hdr="${td.dataset.r}"]`)?.classList.add('active-hdr');
-    document.querySelector(`[data-col-hdr="${td.dataset.c}"]`)?.classList.add('active-hdr');
+  $$('#excelGrid td.selected, #excelGrid td.in-range').forEach((td) => td.classList.remove('selected', 'in-range'));
+  $$('#excelGrid th.active-hdr, #excelGrid th.sel-hdr').forEach((th) => th.classList.remove('active-hdr', 'sel-hdr'));
+  const box = selBox();
+  const many = !boxIsOneCell(box);
+  if (many) {
+    $$('#excelGrid td[data-addr]').forEach((x) => {
+      const r = Number(x.dataset.r), c = Number(x.dataset.c);
+      if (r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2) x.classList.add('in-range');
+    });
   }
-  $('#nameBox').value = allSelected ? `A1:${colLetters(displayCols - 1)}${displayRows}` : selectedAddr;
+  for (let r = box.r1; r <= Math.min(box.r2, displayRows - 1); r++) document.querySelector(`[data-row-hdr="${r}"]`)?.classList.add('active-hdr');
+  for (let c = box.c1; c <= Math.min(box.c2, displayCols - 1); c++) document.querySelector(`[data-col-hdr="${c}"]`)?.classList.add('active-hdr');
+  if (box.r1 === 0 && box.r2 >= displayRows - 1) for (let c = box.c1; c <= box.c2; c++) document.querySelector(`[data-col-hdr="${c}"]`)?.classList.add('sel-hdr');
+  if (box.c1 === 0 && box.c2 >= displayCols - 1) for (let r = box.r1; r <= box.r2; r++) document.querySelector(`[data-row-hdr="${r}"]`)?.classList.add('sel-hdr');
+  const td = document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`);
+  if (td) td.classList.add('selected');
+  placeFillHandle();
+  $('#nameBox').value = boxLabel(box);
   const cell = activeSheet().cells[selectedAddr];
   $('#formulaInput').value = cell ? cell.raw : '';
   $('#btnBold').classList.toggle('active', !!cell?.bold);
@@ -396,28 +570,38 @@ function highlightSelection() {
   if (window.IngUnSharedFonts?.pick) IngUnSharedFonts.pick($('#cellFont'), cell?.font_family);
   else $('#cellFont').value = cell?.font_family || $('#cellFont').options[0]?.value || '';
   const num = cell ? parseFloat(String(cell.value).replace(/,/g, '')) : NaN;
-  $('#sbStats').textContent = !isNaN(num) ? `ค่า: ${num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : (cell?.value ? `${cell.value.length} ตัวอักษร` : 'เซลล์ว่าง');
+  const st = rangeStats();
+  const fmt = (n) => n.toLocaleString('th-TH', { maximumFractionDigits: 6 });
+  $('#sbStats').textContent = st
+    ? (st.nums ? `ค่าเฉลี่ย: ${fmt(st.sum / st.nums)}   จำนวน: ${st.count}   ผลรวม: ${fmt(st.sum)}` : `จำนวน: ${st.count}`)
+    : (!isNaN(num) ? `ค่า: ${num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : (cell?.value ? `${cell.value.length} ตัวอักษร` : 'เซลล์ว่าง'));
 }
 
+// Every sheet is worked out together, so formulas can refer to other sheets, and each
+// cell is shown in its number format (src-tauri: kid_recalculate_book).
+let recalcBusy = null;
 async function recalcSheet() {
-  const sheet = activeSheet();
-  if (!invoke) return;
-  try {
-    const rawMap = {};
-    for (const [k, v] of Object.entries(sheet.cells)) rawMap[k] = v.raw;
-    const out = await invoke('kid_recalculate', { cells: rawMap });
-    for (const [k, val] of Object.entries(out)) {
-      if (!sheet.cells[k]) continue;
-      if (sheet.cells[k].num_fmt?.includes('#,##0.00') && !isNaN(parseFloat(val))) {
-        sheet.cells[k].value = parseFloat(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      } else if (sheet.cells[k].num_fmt === '#,##0' && !isNaN(parseFloat(val))) {
-        sheet.cells[k].value = Math.round(parseFloat(val)).toLocaleString('en-US');
-      } else {
-        sheet.cells[k].value = val;
+  if (!invoke) { renderGrid(); return; }
+  const run = async () => {
+    const sheets = workbook.sheets.map((sh) => {
+      const cells = {}, formats = {};
+      for (const [k, v] of Object.entries(sh.cells || {})) {
+        cells[k] = String(v.raw ?? '');
+        if (v.num_fmt) formats[k] = v.num_fmt;
       }
-    }
-    renderGrid();
+      return { name: sh.name, cells, formats };
+    });
+    const out = await invoke('kid_recalculate_book', { sheets });
+    out.forEach((vals, i) => {
+      const sh = workbook.sheets[i];
+      for (const [k, val] of Object.entries(vals)) if (sh.cells[k]) sh.cells[k].value = val;
+    });
+  };
+  try {
+    recalcBusy = (recalcBusy || Promise.resolve()).then(run, run);
+    await recalcBusy;
   } catch (e) { showToast(`คำนวณสูตรไม่สำเร็จ: ${e}`); }
+  renderGrid();
 }
 
 function setCellValue(addr, rawText) {
@@ -425,8 +609,21 @@ function setCellValue(addr, rawText) {
   const sheet = activeSheet();
   if (!sheet.cells[addr]) sheet.cells[addr] = makeCell(rawText, rawText);
   else { sheet.cells[addr].raw = rawText; sheet.cells[addr].value = rawText; }
+  // As in Excel, typing 1,234 keeps showing the comma (format #,##0).
+  if (/^-?\d{1,3}(,\d{3})+$/.test(String(rawText).trim()) && !sheet.cells[addr].num_fmt) sheet.cells[addr].num_fmt = '#,##0';
+  // A formula that gives a date or time shows as one, as Excel sets the format itself.
+  const fn = /^=\s*([A-Z.]+)\(/i.exec(String(rawText))?.[1]?.toUpperCase();
+  const autoFmt = { DATE: 'd/m/yyyy', TODAY: 'd/m/yyyy', EDATE: 'd/m/yyyy', EOMONTH: 'd/m/yyyy', DATEVALUE: 'd/m/yyyy', WORKDAY: 'd/m/yyyy', NOW: 'd/m/yyyy h:mm', TIME: 'h:mm AM/PM', TIMEVALUE: 'h:mm AM/PM' }[fn];
+  if (autoFmt && !sheet.cells[addr].num_fmt) sheet.cells[addr].num_fmt = autoFmt;
   if ($('#chkAutoSave').checked) saveRecent(workbook);
-  if (String(rawText).startsWith('=')) recalcSheet();
+  // Other formulas may use this cell, so the sheet is worked out again.
+  recalcSheet();
+}
+
+/** Works out the formulas again (number formats too) and redraws. */
+function afterChange() {
+  if ($('#chkAutoSave').checked) saveRecent(workbook);
+  if (invoke) recalcSheet();
   else renderGrid();
 }
 
@@ -436,31 +633,105 @@ function mutateCell(fn) {
   if (allSelected) {
     // Every cell that has something in it (empty cells take the format when typed into).
     Object.values(s.cells).forEach(fn);
-    renderGrid();
+    afterChange();
     return;
   }
-  if (!s.cells[selectedAddr]) s.cells[selectedAddr] = makeCell('');
-  fn(s.cells[selectedAddr]);
+  // Every cell of the selection, empty ones too, as Excel formats a range.
+  forEachSelected((addr) => {
+    if (!s.cells[addr]) s.cells[addr] = makeCell('');
+    fn(s.cells[addr]);
+  });
+  afterChange();
+  return;
   renderGrid();
 }
 
 // Grid events
-$('#excelGrid').addEventListener('click', (e) => {
-  const td = e.target.closest('td');
-  if (!td) return;
-  selectedAddr = td.dataset.addr;
-  allSelected = false;
+// Click selects a cell, a drag or Shift+click selects a range, and a click on a column
+// letter or row number selects the whole column or row (a drag along them, several).
+let dragSel = null;
+$('#excelGrid').addEventListener('pointerdown', (e) => {
+  if (e.button > 0) return;
+  if (e.target.closest('.col-resizer, .row-resizer')) return;
+  const td = e.target.closest('td[data-addr]');
+  const colH = e.target.closest('th[data-col-hdr]');
+  const rowH = e.target.closest('th[data-row-hdr]');
+  const corner = e.target.closest('th.corner');
+  if (td && td.isContentEditable) return;
+  if (corner) { allSelected = true; selEnd = null; highlightSelection(); return; }
+  if (colH) {
+    const c = Number(colH.dataset.colHdr);
+    if (!e.shiftKey) { selectedAddr = rcAddr(0, c); }
+    allSelected = false;
+    selEnd = rcAddr(displayRows - 1, c);
+    if (e.shiftKey) { const a = cellRC(selectedAddr); selectedAddr = rcAddr(0, a.c); }
+    dragSel = { kind: 'col' };
+  } else if (rowH) {
+    const r = Number(rowH.dataset.rowHdr);
+    if (!e.shiftKey) { selectedAddr = rcAddr(r, 0); }
+    allSelected = false;
+    selEnd = rcAddr(r, displayCols - 1);
+    if (e.shiftKey) { const a = cellRC(selectedAddr); selectedAddr = rcAddr(a.r, 0); }
+    dragSel = { kind: 'row' };
+  } else if (td) {
+    // A finger moving on the sheet scrolls it; only a mouse or pen drags a range.
+    if (e.pointerType === 'touch') { selectCell(td.dataset.addr, e.shiftKey); return; }
+    e.preventDefault();
+    selectCell(td.dataset.addr, e.shiftKey);
+    dragSel = { kind: 'cell' };
+  } else return;
   highlightSelection();
+  $('#gridWrap').focus({ preventScroll: true });
 });
+window.addEventListener('pointermove', (e) => {
+  if (!dragSel || !(e.buttons & 1)) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (!el) return;
+  if (dragSel.kind === 'cell') {
+    const td = el.closest?.('#excelGrid td[data-addr]');
+    if (td && td.dataset.addr !== selEnd) { selEnd = td.dataset.addr; highlightSelection(); }
+  } else if (dragSel.kind === 'col') {
+    const th = el.closest?.('#excelGrid th[data-col-hdr], #excelGrid td[data-addr]');
+    if (th) { const c = Number(th.dataset.colHdr ?? th.dataset.c); selEnd = rcAddr(displayRows - 1, c); highlightSelection(); }
+  } else {
+    const th = el.closest?.('#excelGrid th[data-row-hdr], #excelGrid td[data-addr]');
+    if (th) { const r = Number(th.dataset.rowHdr ?? th.dataset.r); selEnd = rcAddr(r, displayCols - 1); highlightSelection(); }
+  }
+});
+window.addEventListener('pointerup', () => { dragSel = null; });
 // Moves the selected cell, as the arrow, Enter and Tab keys do in Excel.
-function moveSelection(dir) {
+// With Shift the far corner of the range moves instead (Shift+arrows); with Ctrl the
+// move goes to the edge of the data, as in Excel.
+function moveSelection(dir, extend = false, jump = false) {
+  const from = cellRC(extend ? (selEnd || selectedAddr) : selectedAddr);
+  // Step over a merged cell as one cell.
+  const m = (activeSheet().merges || []).find((x) => from.r >= x.start_row && from.r <= x.end_row && from.c >= x.start_col && from.c <= x.end_col);
+  let { r, c } = from;
+  if (m && !extend) {
+    if (dir === 'down') r = m.end_row;
+    if (dir === 'right') c = m.end_col;
+    if (dir === 'up') r = m.start_row;
+    if (dir === 'left') c = m.start_col;
+  }
+  const dr = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
+  const dc = dir === 'right' ? 1 : dir === 'left' ? -1 : 0;
+  if (jump) {
+    const filled = (rr, cc) => { const x = activeSheet().cells[rcAddr(rr, cc)]; return !!x && String(x.raw ?? '') !== ''; };
+    const inside = (rr, cc) => rr >= 0 && cc >= 0 && rr < displayRows && cc < displayCols;
+    if (filled(r, c) && inside(r + dr, c + dc) && filled(r + dr, c + dc)) {
+      while (inside(r + dr, c + dc) && filled(r + dr, c + dc)) { r += dr; c += dc; }
+    } else {
+      r += dr; c += dc;
+      while (inside(r, c) && !filled(r, c) && inside(r + dr, c + dc)) { r += dr; c += dc; }
+    }
+  } else { r += dr; c += dc; }
+  r = Math.max(0, Math.min(displayRows - 1, r));
+  c = Math.max(0, Math.min(displayCols - 1, c));
   allSelected = false;
-  const { r, c } = parseAddr(selectedAddr);
-  const nr = dir === 'down' ? Math.min(displayRows - 1, r + 1) : dir === 'up' ? Math.max(0, r - 1) : r;
-  const nc = dir === 'right' ? Math.min(displayCols - 1, c + 1) : dir === 'left' ? Math.max(0, c - 1) : c;
-  selectedAddr = `${colLetters(nc)}${nr + 1}`;
+  if (extend) selEnd = rcAddr(r, c);
+  else { selectedAddr = rcAddr(r, c); selEnd = null; }
   highlightSelection();
-  document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  document.querySelector(`#excelGrid td[data-addr="${extend ? selEnd : selectedAddr}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // Editing a cell, as in Excel: typing on a selected cell replaces what is in it,
@@ -527,62 +798,150 @@ $('#cellFont').addEventListener('change', (e) => mutateCell((c) => (c.font_famil
 $('#cellFontSize').addEventListener('change', (e) => mutateCell((c) => (c.font_size = Number(e.target.value) || 14)));
 $('#btnFontUp').addEventListener('click', () => mutateCell((c) => (c.font_size = (c.font_size || 14) + 1)));
 $('#btnFontDown').addEventListener('click', () => mutateCell((c) => (c.font_size = Math.max(8, (c.font_size || 14) - 1))));
-$('#btnBold').addEventListener('click', () => mutateCell((c) => (c.bold = !c.bold)));
-$('#btnItalic').addEventListener('click', () => mutateCell((c) => (c.italic = !c.italic)));
-$('#btnBorder').addEventListener('click', () => mutateCell((c) => (c.has_border = !c.has_border)));
-$('#btnWrapThai').addEventListener('click', () => mutateCell((c) => (c.wrap_thai = !c.wrap_thai)));
+$('#btnBold').addEventListener('click', () => { const v = !activeCell()?.bold; mutateCell((c) => (c.bold = v)); });
+$('#btnItalic').addEventListener('click', () => { const v = !activeCell()?.italic; mutateCell((c) => (c.italic = v)); });
+$('#btnBorder').addEventListener('click', () => { const v = !activeCell()?.has_border; mutateCell((c) => (c.has_border = v)); });
+$('#btnWrapThai').addEventListener('click', () => { const v = !activeCell()?.wrap_thai; mutateCell((c) => (c.wrap_thai = v)); });
 $('#cellBg').addEventListener('input', (e) => mutateCell((c) => (c.bg = e.target.value)));
 $('#cellColor').addEventListener('input', (e) => mutateCell((c) => (c.color = e.target.value)));
+// The broom clears everything (Excel's Clear All); the Delete key clears what is in
+// the cells and keeps their formatting (Excel's Clear Contents).
 $('#btnClearCell').addEventListener('click', () => {
   pushUndo();
   if (allSelected) activeSheet().cells = {};
-  else delete activeSheet().cells[selectedAddr];
-  renderGrid();
+  else forEachSelected((addr) => delete activeSheet().cells[addr]);
+  afterChange();
 });
+function clearContents() {
+  pushUndo();
+  const s = activeSheet();
+  const wipe = (addr) => {
+    const c = s.cells[addr];
+    if (!c) return;
+    c.raw = ''; c.value = '';
+    const styled = c.bold || c.italic || c.bg || c.color || c.align || c.valign || c.has_border || c.num_fmt || c.font_size || c.font_family || c.wrap_thai;
+    if (!styled) delete s.cells[addr];
+  };
+  if (allSelected) Object.keys(s.cells).forEach(wipe);
+  else forEachSelected(wipe);
+  afterChange();
+}
 $$('[data-align]').forEach((b) => b.addEventListener('click', () => mutateCell((c) => (c.align = b.dataset.align))));
 
-$('#btnMergeRight').addEventListener('click', () => {
-  pushUndo();
-  const { r, c } = parseAddr(selectedAddr);
+// Merge & Center, Merge Across, Merge Cells and Unmerge Cells, as in Excel. Merging
+// keeps only the upper-left value, so Kid asks first when other cells have data.
+async function mergeSelection(mode) {
+  const box = selBox();
   const s = activeSheet();
   if (!s.merges) s.merges = [];
-  const ex = s.merges.find((m) => m.start_row === r && m.start_col === c);
-  if (ex) ex.end_col += 1;
-  else s.merges.push({ start_row: r, start_col: c, end_row: r, end_col: c + 1 });
-  renderGrid();
-  showToast('ผสานเซลล์ทางขวาแล้ว');
-});
-$('#btnUnmerge').addEventListener('click', () => {
+  const exact = s.merges.find((m) => m.start_row === box.r1 && m.start_col === box.c1 && m.end_row === box.r2 && m.end_col === box.c2);
+  if (mode === 'unmerge' || (mode === 'center' && exact)) {
+    pushUndo();
+    s.merges = s.merges.filter((m) => !(m.start_row <= box.r2 && m.end_row >= box.r1 && m.start_col <= box.c2 && m.end_col >= box.c1));
+    afterChange();
+    showToast('ยกเลิกการผสานเซลล์แล้ว');
+    return;
+  }
+  if (box.r1 === box.r2 && box.c1 === box.c2) return showToast('ลากเลือกหลายเซลล์ก่อน แล้วจึงผสาน');
+  if (mode === 'across' && box.c1 === box.c2) return showToast('ผสานตามแถวต้องเลือกมากกว่าหนึ่งคอลัมน์');
+  // Values that would be lost.
+  const keepers = mode === 'across' ? Array.from({ length: box.r2 - box.r1 + 1 }, (_, i) => rcAddr(box.r1 + i, box.c1)) : [rcAddr(box.r1, box.c1)];
+  let lost = 0;
+  for (let r = box.r1; r <= box.r2; r++) for (let c = box.c1; c <= box.c2; c++) {
+    const addr = rcAddr(r, c);
+    if (!keepers.includes(addr) && String(s.cells[addr]?.raw ?? '') !== '') lost++;
+  }
+  if (lost) {
+    const ok = await IngUnApp.confirm('ผสานเซลล์', 'การผสานเซลล์จะเก็บเฉพาะค่าที่อยู่ซ้ายบนสุด ค่าอื่นจะหายไป', 'ผสานเซลล์');
+    if (!ok) return;
+  }
   pushUndo();
-  const { r, c } = parseAddr(selectedAddr);
-  activeSheet().merges = (activeSheet().merges || []).filter((m) => !(r >= m.start_row && r <= m.end_row && c >= m.start_col && c <= m.end_col));
-  renderGrid();
-  showToast('ยกเลิกการผสานเซลล์แล้ว');
+  s.merges = s.merges.filter((m) => !(m.start_row <= box.r2 && m.end_row >= box.r1 && m.start_col <= box.c2 && m.end_col >= box.c1));
+  const rows = mode === 'across' ? Array.from({ length: box.r2 - box.r1 + 1 }, (_, i) => [box.r1 + i, box.r1 + i]) : [[box.r1, box.r2]];
+  for (const [r1, r2] of rows) {
+    s.merges.push({ start_row: r1, start_col: box.c1, end_row: r2, end_col: box.c2 });
+    for (let r = r1; r <= r2; r++) for (let c = box.c1; c <= box.c2; c++) {
+      if (r === r1 && c === box.c1) continue;
+      const cell = s.cells[rcAddr(r, c)];
+      if (cell) { cell.raw = ''; cell.value = ''; }
+    }
+    const top = rcAddr(r1, box.c1);
+    if (mode === 'center') {
+      if (!s.cells[top]) s.cells[top] = makeCell('');
+      s.cells[top].align = 'center';
+    }
+  }
+  selectedAddr = rcAddr(box.r1, box.c1);
+  selEnd = null;
+  afterChange();
+  showToast(mode === 'center' ? 'ผสานและจัดกึ่งกลางแล้ว' : mode === 'across' ? 'ผสานตามแถวแล้ว' : 'ผสานเซลล์แล้ว');
+}
+$('#btnMergeCenter').addEventListener('click', () => mergeSelection('center'));
+$('#btnMergeAcross').addEventListener('click', () => mergeSelection('across'));
+$('#btnMergeCells').addEventListener('click', () => mergeSelection('cells'));
+$('#btnUnmerge').addEventListener('click', () => mergeSelection('unmerge'));
+$('#btnMergeMenu').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const m = $('#mergeMenu');
+  m.hidden = !m.hidden;
+  if (!m.hidden) {
+    const r = $('#btnMergeCenter').getBoundingClientRect();
+    m.style.left = `${r.left}px`;
+    m.style.top = `${r.bottom + 4}px`;
+  }
 });
+$('#mergeMenu').addEventListener('click', () => ($('#mergeMenu').hidden = true));
+window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#mergeMenu, #btnMergeMenu')) $('#mergeMenu').hidden = true; }, true);
+$$('[data-valign]').forEach((b) => b.addEventListener('click', () => mutateCell((c) => (c.valign = b.dataset.valign))));
 
-$('#btnFmtComma').addEventListener('click', () => mutateCell((c) => {
-  c.num_fmt = '#,##0.00';
-  const n = parseFloat(String(c.value).replace(/,/g, ''));
-  if (!isNaN(n)) c.value = n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}));
-$('#btnFmtInt').addEventListener('click', () => mutateCell((c) => {
-  c.num_fmt = '#,##0';
-  const n = parseFloat(String(c.value).replace(/,/g, ''));
-  if (!isNaN(n)) c.value = Math.round(n).toLocaleString('en-US');
-}));
-$('#btnFmtPct').addEventListener('click', () => mutateCell((c) => {
-  const n = parseFloat(c.raw);
-  if (!isNaN(n)) c.value = `${(n * 100).toFixed(2)}%`;
-}));
+// Number formats are Excel format codes; the formula engine shows each number in its
+// cell's format, so the value itself never changes.
+$('#btnFmtComma').addEventListener('click', () => mutateCell((c) => (c.num_fmt = '#,##0.00')));
+$('#btnFmtInt').addEventListener('click', () => mutateCell((c) => (c.num_fmt = '#,##0')));
+$('#btnFmtPct').addEventListener('click', () => mutateCell((c) => (c.num_fmt = '0%')));
+function changeDecimals(delta) {
+  const base = activeCell()?.num_fmt || '0';
+  const m = /^(.*?0)(\.(0+))?(%?)$/.exec(base.split(';')[0]);
+  let fmt;
+  if (m) {
+    const d = Math.max(0, (m[3] || '').length + delta);
+    fmt = `${m[1]}${d ? `.${'0'.repeat(d)}` : ''}${m[4]}`;
+  } else fmt = delta > 0 ? '0.0' : '0';
+  mutateCell((c) => (c.num_fmt = fmt));
+}
+$('#btnDecMore').addEventListener('click', () => changeDecimals(1));
+$('#btnDecLess').addEventListener('click', () => changeDecimals(-1));
+$('#btnFmtGeneral').addEventListener('click', () => mutateCell((c) => (c.num_fmt = null)));
 $('#btnFmtBaht').addEventListener('click', () => {
   const { r, c } = parseAddr(selectedAddr);
   const src = c > 0 ? `${colLetters(c - 1)}${r + 1}` : selectedAddr;
   setCellValue(selectedAddr, `=BAHTTEXT(${src})`);
 });
+// AutoSum as in Excel: with numbers selected, the total goes under them; otherwise it
+// adds up the numbers directly above (or to the left of) the cell.
 $('#btnAutoSum').addEventListener('click', () => {
-  const { r, c } = parseAddr(selectedAddr);
-  const col = colLetters(c);
-  if (r >= 1) setCellValue(selectedAddr, `=SUM(${col}1:${col}${r})`);
+  const s = activeSheet();
+  const box = selBox();
+  const isNum = (r, c) => { const x = s.cells[rcAddr(r, c)]; return x && x.raw !== '' && !isNaN(Number(String(x.raw).replace(/,/g, ''))) || (x && String(x.raw).startsWith('=')); };
+  if (!boxIsOneCell(box)) {
+    pushUndo();
+    for (let c = box.c1; c <= box.c2; c++) {
+      const col = colLetters(c);
+      const target = rcAddr(box.r2 + 1, c);
+      if (!s.cells[target]) s.cells[target] = makeCell('');
+      s.cells[target].raw = `=SUM(${col}${box.r1 + 1}:${col}${box.r2 + 1})`;
+    }
+    afterChange();
+    return;
+  }
+  const { r, c } = cellRC(selectedAddr);
+  let top = r - 1;
+  while (top >= 0 && isNum(top, c)) top--;
+  if (top < r - 1) return setCellValue(selectedAddr, `=SUM(${colLetters(c)}${top + 2}:${colLetters(c)}${r})`);
+  let left = c - 1;
+  while (left >= 0 && isNum(r, left)) left--;
+  if (left < c - 1) return setCellValue(selectedAddr, `=SUM(${colLetters(left + 1)}${r + 1}:${colLetters(c - 1)}${r + 1})`);
+  setCellValue(selectedAddr, r >= 1 ? `=SUM(${colLetters(c)}1:${colLetters(c)}${r})` : '=SUM()');
 });
 $$('[data-fn]').forEach((b) => b.addEventListener('click', () => {
   const fn = b.dataset.fn;
@@ -592,20 +951,428 @@ $$('[data-fn]').forEach((b) => b.addEventListener('click', () => {
   else setCellValue(selectedAddr, `=${fn}(${col}1:${col}${Math.max(1, r)})`);
 }));
 
-$('#btnInsRowAbove').addEventListener('click', () => {
-  pushUndo();
-  const { r } = parseAddr(selectedAddr);
+// Inserting or deleting rows and columns moves the cells, their sizes and merged
+// cells, and formulas everywhere in the workbook keep pointing at the same data; a
+// formula whose cell was deleted shows #REF!, as in Excel.
+function shiftSheet(kind, at, count) {
+  // kind: 'row' or 'col'; count > 0 inserts before `at`, count < 0 deletes -count from `at`.
+  const sheetName = activeSheet().name;
+  const moveIdx = (i) => {
+    if (count > 0) return i >= at ? i + count : i;
+    const n = -count;
+    if (i >= at && i < at + n) return null;
+    return i >= at + n ? i - n : i;
+  };
+  // 1. Formulas in every sheet that refer to this sheet.
+  workbook.sheets.forEach((sh, si) => {
+    for (const cell of Object.values(sh.cells)) {
+      if (!String(cell.raw ?? '').startsWith('=')) continue;
+      cell.raw = mapRefsFor(cell.raw, si === activeSheetIdx, sheetName, (ref) => {
+        const r = kind === 'row' ? moveIdx(ref.r) : ref.r;
+        const c = kind === 'col' ? moveIdx(ref.c) : ref.c;
+        return r == null || c == null ? null : { r, c };
+      });
+    }
+  });
   const s = activeSheet();
+  // 2. The cells themselves.
   const next = {};
   for (const [addr, cell] of Object.entries(s.cells)) {
-    const p = parseAddr(addr);
-    next[`${colLetters(p.c)}${p.r >= r ? p.r + 2 : p.r + 1}`] = cell;
+    const p = cellRC(addr);
+    const r = kind === 'row' ? moveIdx(p.r) : p.r;
+    const c = kind === 'col' ? moveIdx(p.c) : p.c;
+    if (r == null || c == null) continue;
+    next[rcAddr(r, c)] = cell;
   }
   s.cells = next;
-  displayRows += 1;
-  renderGrid();
-  showToast(`แทรกแถวที่ ${r + 1} แล้ว`);
+  // 3. Sizes.
+  const sizes = kind === 'row' ? 'row_heights' : 'col_widths';
+  const ns = {};
+  for (const [k, v] of Object.entries(s[sizes] || {})) { const i = moveIdx(Number(k)); if (i != null) ns[i] = v; }
+  s[sizes] = ns;
+  // 4. Merged cells.
+  s.merges = (s.merges || []).map((m) => {
+    const [a0, a1] = kind === 'row' ? ['start_row', 'end_row'] : ['start_col', 'end_col'];
+    let st = m[a0], en = m[a1];
+    if (count > 0) { if (st >= at) st += count; if (en >= at) en += count; }
+    else {
+      const n = -count;
+      const keep = (i) => (i < at ? i : i >= at + n ? i - n : null);
+      const ns2 = keep(st) ?? at; const ne = keep(en) ?? at - 1;
+      if (ne < ns2) return null;
+      st = ns2; en = ne;
+    }
+    return { ...m, [a0]: st, [a1]: en };
+  }).filter((m) => m && (m.end_row > m.start_row || m.end_col > m.start_col));
+  if (kind === 'row') { displayRows = Math.max(1, displayRows + count); s.max_row = Math.max(0, (s.max_row || 0) + count); }
+  else { displayCols = Math.max(1, displayCols + count); s.max_col = Math.max(0, (s.max_col || 0) + count); }
+}
+/** Like mapRefs, but only references to `sheetName` (or unqualified ones in that sheet). */
+function mapRefsFor(formula, sameSheet, sheetName, fn) {
+  const parts = String(formula).split(/("(?:[^"]|"")*")/);
+  return parts.map((part, i) => {
+    if (i % 2 === 1) return part;
+    return part.replace(/((?:'(?:[^']|'')+'|[A-Za-z0-9_\u0E00-\u0E7F.]+)!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/g, (m, sheet, ca, col, ra, row, offset, whole) => {
+      const before = whole[offset - 1];
+      if (!sheet && before && /[A-Za-z0-9_.$\u0E00-\u0E7F]/.test(before)) return m;
+      const target = sheet ? sheet.slice(0, -1).replace(/^'|'$/g, '').replace(/''/g, "'") : null;
+      const mine = target ? target === sheetName : sameSheet;
+      if (!mine) return m;
+      let c = 0;
+      for (const ch of col.toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+      const out = fn({ r: Number(row) - 1, c: c - 1 });
+      if (!out) return `${sheet || ''}#REF!`;
+      return `${sheet || ''}${ca}${colLetters(out.c)}${ra}${out.r + 1}`;
+    });
+  }).join('');
+}
+function insertRows() {
+  const b = selBox();
+  pushUndo();
+  shiftSheet('row', b.r1, b.r2 - b.r1 + 1);
+  afterChange();
+  showToast(`แทรก ${b.r2 - b.r1 + 1} แถวแล้ว`);
+}
+function insertCols() {
+  const b = selBox();
+  pushUndo();
+  shiftSheet('col', b.c1, b.c2 - b.c1 + 1);
+  afterChange();
+  showToast(`แทรก ${b.c2 - b.c1 + 1} คอลัมน์แล้ว`);
+}
+function deleteRows() {
+  const b = selBox();
+  pushUndo();
+  shiftSheet('row', b.r1, -(b.r2 - b.r1 + 1));
+  selEnd = null;
+  afterChange();
+  showToast(`ลบ ${b.r2 - b.r1 + 1} แถวแล้ว`);
+}
+function deleteCols() {
+  const b = selBox();
+  pushUndo();
+  shiftSheet('col', b.c1, -(b.c2 - b.c1 + 1));
+  selEnd = null;
+  afterChange();
+  showToast(`ลบ ${b.c2 - b.c1 + 1} คอลัมน์แล้ว`);
+}
+$('#btnInsRowAbove').addEventListener('click', insertRows);
+$('#btnInsColLeft')?.addEventListener('click', insertCols);
+$('#btnDelRow')?.addEventListener('click', deleteRows);
+$('#btnDelCol')?.addEventListener('click', deleteCols);
+
+// ---- Fill handle, copy and paste, as in Excel ------------------------------------
+// The small square at the bottom-right of the selection copies it down or across when
+// dragged: formulas move with the cells, a run of numbers carries on (1, 2 → 3, 4...),
+// and text ending in a number counts up (ข้อ 1 → ข้อ 2).
+const fillHandle = document.createElement('div');
+fillHandle.className = 'fill-handle';
+fillHandle.title = 'ลากเพื่อคัดลอกหรือเติมลำดับต่อ';
+$('#gridWrap').appendChild(fillHandle);
+function placeFillHandle() {
+  const fillHandle = document.querySelector('.fill-handle');
+  if (!fillHandle) return;
+  const box = selBox();
+  const last = document.querySelector(`#excelGrid td[data-addr="${rcAddr(Math.min(box.r2, displayRows - 1), Math.min(box.c2, displayCols - 1))}"]`)
+    || document.querySelector(`#excelGrid td[data-addr="${rcAddr(box.r1, box.c1)}"]`);
+  if (!last || allSelected) { fillHandle.hidden = true; return; }
+  const wrap = $('#gridWrap');
+  const wr = wrap.getBoundingClientRect();
+  const r = last.getBoundingClientRect();
+  fillHandle.hidden = false;
+  fillHandle.style.left = `${r.right - wr.left + wrap.scrollLeft - 4}px`;
+  fillHandle.style.top = `${r.bottom - wr.top + wrap.scrollTop - 4}px`;
+}
+$('#gridWrap').addEventListener('scroll', placeFillHandle, { passive: true });
+
+function copyCell(cell) { return cell ? JSON.parse(JSON.stringify(cell)) : null; }
+/** The value a source cell gives at `step` cells along a fill (series or copy). */
+function seriesFill(sources, step) {
+  // sources: the cells along the fill direction (one row or column of the selection).
+  const nums = sources.map((c) => (c && c.raw !== '' && !String(c.raw).startsWith('=') ? Number(String(c.raw).replace(/,/g, '')) : NaN));
+  if (sources.length >= 2 && nums.every((n) => !isNaN(n))) {
+    // A straight line through the values (Excel's linear trend).
+    const n = nums.length;
+    const xs = nums.map((_, i) => i);
+    const mx = xs.reduce((a, b) => a + b) / n, my = nums.reduce((a, b) => a + b) / n;
+    const slope = xs.reduce((a, x, i) => a + (x - mx) * (nums[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+    const v = my + slope * (n - 1 + step - mx);
+    return { raw: String(Math.round(v * 1e10) / 1e10) };
+  }
+  const src = sources[(step - 1) % sources.length];
+  if (!src) return null;
+  const m = sources.length === 1 && !String(src.raw).startsWith('=') ? /^(.*?)(\d+)$/.exec(String(src.raw)) : null;
+  if (m && isNaN(Number(src.raw))) return { raw: `${m[1]}${Number(m[2]) + step}` };
+  return null; // copy
+}
+function fillTo(dir, count) {
+  const box = selBox();
+  const s = activeSheet();
+  pushUndo();
+  const h = box.r2 - box.r1 + 1, w = box.c2 - box.c1 + 1;
+  if (dir === 'down' || dir === 'up') {
+    for (let c = box.c1; c <= box.c2; c++) {
+      const col = [];
+      for (let r = box.r1; r <= box.r2; r++) col.push(s.cells[rcAddr(r, c)]);
+      const ordered = dir === 'down' ? col : [...col].reverse();
+      for (let k = 1; k <= count; k++) {
+        const r = dir === 'down' ? box.r2 + k : box.r1 - k;
+        if (r < 0) break;
+        const srcIdx = (k - 1) % h;
+        const srcR = dir === 'down' ? box.r1 + srcIdx : box.r2 - srcIdx;
+        const src = s.cells[rcAddr(srcR, c)];
+        const ser = seriesFill(ordered, k);
+        const cell = copyCell(src) || makeCell('');
+        if (ser) cell.raw = ser.raw;
+        else if (src && String(src.raw).startsWith('=')) cell.raw = shiftFormula(src.raw, r - srcR, 0);
+        if (!src && !ser) delete s.cells[rcAddr(r, c)];
+        else s.cells[rcAddr(r, c)] = cell;
+      }
+    }
+    if (dir === 'down') selEnd = rcAddr(box.r2 + count, box.c2);
+    else { selectedAddr = rcAddr(Math.max(0, box.r1 - count), box.c1); selEnd = rcAddr(box.r2, box.c2); }
+  } else {
+    for (let r = box.r1; r <= box.r2; r++) {
+      const row = [];
+      for (let c = box.c1; c <= box.c2; c++) row.push(s.cells[rcAddr(r, c)]);
+      const ordered = dir === 'right' ? row : [...row].reverse();
+      for (let k = 1; k <= count; k++) {
+        const c = dir === 'right' ? box.c2 + k : box.c1 - k;
+        if (c < 0) break;
+        const srcIdx = (k - 1) % w;
+        const srcC = dir === 'right' ? box.c1 + srcIdx : box.c2 - srcIdx;
+        const src = s.cells[rcAddr(r, srcC)];
+        const ser = seriesFill(ordered, k);
+        const cell = copyCell(src) || makeCell('');
+        if (ser) cell.raw = ser.raw;
+        else if (src && String(src.raw).startsWith('=')) cell.raw = shiftFormula(src.raw, 0, c - srcC);
+        if (!src && !ser) delete s.cells[rcAddr(r, c)];
+        else s.cells[rcAddr(r, c)] = cell;
+      }
+    }
+    if (dir === 'right') selEnd = rcAddr(box.r2, box.c2 + count);
+    else { selectedAddr = rcAddr(box.r1, Math.max(0, box.c1 - count)); selEnd = rcAddr(box.r2, box.c2); }
+  }
+  const b2 = selBox();
+  displayRows = Math.max(displayRows, b2.r2 + 2);
+  displayCols = Math.max(displayCols, b2.c2 + 2);
+  afterChange();
+}
+/** Ctrl+D / Ctrl+R: the first row (or column) of the selection is copied into the rest. */
+function fillFromEdge(dir) {
+  const box = selBox();
+  const s = activeSheet();
+  pushUndo();
+  if (dir === 'down') {
+    const from = box.r1 === box.r2 ? box.r1 - 1 : box.r1;
+    if (from < 0) return;
+    for (let c = box.c1; c <= box.c2; c++) {
+      const src = s.cells[rcAddr(from, c)];
+      for (let r = from + 1; r <= box.r2; r++) {
+        if (!src) { delete s.cells[rcAddr(r, c)]; continue; }
+        const cell = copyCell(src);
+        if (String(src.raw).startsWith('=')) cell.raw = shiftFormula(src.raw, r - from, 0);
+        s.cells[rcAddr(r, c)] = cell;
+      }
+    }
+  } else {
+    const from = box.c1 === box.c2 ? box.c1 - 1 : box.c1;
+    if (from < 0) return;
+    for (let r = box.r1; r <= box.r2; r++) {
+      const src = s.cells[rcAddr(r, from)];
+      for (let c = from + 1; c <= box.c2; c++) {
+        if (!src) { delete s.cells[rcAddr(r, c)]; continue; }
+        const cell = copyCell(src);
+        if (String(src.raw).startsWith('=')) cell.raw = shiftFormula(src.raw, 0, c - from);
+        s.cells[rcAddr(r, c)] = cell;
+      }
+    }
+  }
+  afterChange();
+}
+fillHandle.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const box = selBox();
+  const guide = document.createElement('div');
+  guide.className = 'fill-guide';
+  $('#gridWrap').appendChild(guide);
+  let target = null;
+  const onMove = (me) => {
+    const td = document.elementFromPoint(me.clientX, me.clientY)?.closest?.('#excelGrid td[data-addr]');
+    if (!td) return;
+    const r = Number(td.dataset.r), c = Number(td.dataset.c);
+    const down = r - box.r2, up = box.r1 - r, right = c - box.c2, left = box.c1 - c;
+    const best = Math.max(down, up, right, left);
+    if (best <= 0) { target = null; guide.hidden = true; return; }
+    target = best === down ? ['down', down] : best === right ? ['right', right] : best === up ? ['up', up] : ['left', left];
+    const g = { ...box };
+    if (target[0] === 'down') g.r2 = r; else if (target[0] === 'up') g.r1 = r; else if (target[0] === 'right') g.c2 = c; else g.c1 = c;
+    const a = document.querySelector(`#excelGrid td[data-addr="${rcAddr(g.r1, g.c1)}"]`).getBoundingClientRect();
+    const z = document.querySelector(`#excelGrid td[data-addr="${rcAddr(g.r2, g.c2)}"]`)?.getBoundingClientRect() || td.getBoundingClientRect();
+    const wrap = $('#gridWrap'); const wr = wrap.getBoundingClientRect();
+    Object.assign(guide.style, { left: `${a.left - wr.left + wrap.scrollLeft}px`, top: `${a.top - wr.top + wrap.scrollTop}px`, width: `${z.right - a.left}px`, height: `${z.bottom - a.top}px` });
+    guide.hidden = false;
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    guide.remove();
+    if (target) fillTo(target[0], target[1]);
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
 });
+
+// Copy, cut and paste: between cells of Kid, formulas, formats and merged cells come
+// along and formulas point at the same relative cells; from other programs (Excel,
+// Google Sheets, a web page) the copied table arrives as rows and columns.
+let kidClip = null;
+function selectionAsText() {
+  const box = selBox();
+  const s = activeSheet();
+  const rows = [];
+  for (let r = box.r1; r <= Math.min(box.r2, displayRows - 1); r++) {
+    const row = [];
+    for (let c = box.c1; c <= Math.min(box.c2, displayCols - 1); c++) row.push(String(s.cells[rcAddr(r, c)]?.value ?? '').replace(/[\t\n]/g, ' '));
+    rows.push(row.join('\t'));
+  }
+  return rows.join('\n');
+}
+function gridHasFocus() {
+  if ($('#editorShell').hidden) return false;
+  const a = document.activeElement;
+  if (!a) return true;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || a.isContentEditable) return false;
+  return true;
+}
+function copySelection(cut) {
+  const box = selBox();
+  const s = activeSheet();
+  const cells = [];
+  for (let r = box.r1; r <= Math.min(box.r2, displayRows - 1); r++) {
+    const row = [];
+    for (let c = box.c1; c <= Math.min(box.c2, displayCols - 1); c++) row.push(copyCell(s.cells[rcAddr(r, c)]));
+    cells.push(row);
+  }
+  const merges = (s.merges || []).filter((m) => m.start_row >= box.r1 && m.end_row <= box.r2 && m.start_col >= box.c1 && m.end_col <= box.c2)
+    .map((m) => ({ start_row: m.start_row - box.r1, end_row: m.end_row - box.r1, start_col: m.start_col - box.c1, end_col: m.end_col - box.c1 }));
+  kidClip = { cells, merges, r0: box.r1, c0: box.c1, text: selectionAsText(), cut, sheet: activeSheetIdx };
+  showToast(cut ? 'ตัดแล้ว วางที่เซลล์ปลายทางด้วย Ctrl+V' : `คัดลอก ${boxLabel(box)} แล้ว`);
+}
+function pasteAt(text) {
+  const s = activeSheet();
+  const at = selBox();
+  pushUndo();
+  const norm = (t) => String(t || '').replace(/\r/g, '').replace(/\n$/, '');
+  if (kidClip && norm(text) === norm(kidClip.text)) {
+    const { cells, merges } = kidClip;
+    const dr = at.r1 - kidClip.r0, dc = at.c1 - kidClip.c0;
+    if (kidClip.cut) {
+      // Moving keeps formulas as they were and empties the old cells.
+      const src = workbook.sheets[kidClip.sheet];
+      cells.forEach((row, i) => row.forEach((_, j) => delete src.cells[rcAddr(kidClip.r0 + i, kidClip.c0 + j)]));
+      src.merges = (src.merges || []).filter((m) => !merges.some((x) => x.start_row + kidClip.r0 === m.start_row && x.start_col + kidClip.c0 === m.start_col));
+    }
+    cells.forEach((row, i) => row.forEach((cell, j) => {
+      const addr = rcAddr(at.r1 + i, at.c1 + j);
+      if (!cell) { delete s.cells[addr]; return; }
+      const copy = copyCell(cell);
+      if (!kidClip.cut && String(copy.raw).startsWith('=')) copy.raw = shiftFormula(copy.raw, dr, dc);
+      s.cells[addr] = copy;
+    }));
+    s.merges = (s.merges || []).filter((m) => !(m.start_row <= at.r1 + cells.length - 1 && m.end_row >= at.r1 && m.start_col <= at.c1 + cells[0].length - 1 && m.end_col >= at.c1));
+    for (const m of merges) s.merges.push({ start_row: m.start_row + at.r1, end_row: m.end_row + at.r1, start_col: m.start_col + at.c1, end_col: m.end_col + at.c1 });
+    selEnd = rcAddr(at.r1 + cells.length - 1, at.c1 + cells[0].length - 1);
+    if (kidClip.cut) kidClip = null;
+  } else {
+    const rows = norm(text).split('\n').map((l) => l.split('\t'));
+    rows.forEach((row, i) => row.forEach((v, j) => {
+      const addr = rcAddr(at.r1 + i, at.c1 + j);
+      if (!s.cells[addr]) s.cells[addr] = makeCell('');
+      s.cells[addr].raw = v;
+      s.cells[addr].value = v;
+    }));
+    selEnd = rcAddr(at.r1 + rows.length - 1, at.c1 + Math.max(...rows.map((r) => r.length)) - 1);
+  }
+  const b2 = selBox();
+  displayRows = Math.max(displayRows, b2.r2 + 2);
+  displayCols = Math.max(displayCols, b2.c2 + 2);
+  afterChange();
+}
+document.addEventListener('copy', (e) => {
+  if (!gridHasFocus()) return;
+  e.preventDefault();
+  copySelection(false);
+  e.clipboardData.setData('text/plain', kidClip.text);
+});
+document.addEventListener('cut', (e) => {
+  if (!gridHasFocus()) return;
+  e.preventDefault();
+  copySelection(true);
+  e.clipboardData.setData('text/plain', kidClip.text);
+});
+document.addEventListener('paste', (e) => {
+  if (!gridHasFocus()) return;
+  e.preventDefault();
+  pasteAt(e.clipboardData.getData('text/plain'));
+});
+
+// Right-click menu on cells and headings, as in Excel.
+const ctx = document.createElement('div');
+ctx.className = 'kid-ctx';
+ctx.hidden = true;
+ctx.innerHTML = `
+  <button data-ctx="cut">ตัด<kbd>Ctrl+X</kbd></button>
+  <button data-ctx="copy">คัดลอก<kbd>Ctrl+C</kbd></button>
+  <button data-ctx="paste">วาง<kbd>Ctrl+V</kbd></button>
+  <hr>
+  <button data-ctx="insRow">แทรกแถวด้านบน</button>
+  <button data-ctx="insCol">แทรกคอลัมน์ทางซ้าย</button>
+  <button data-ctx="delRow">ลบแถว</button>
+  <button data-ctx="delCol">ลบคอลัมน์</button>
+  <hr>
+  <button data-ctx="clear">ล้างเนื้อหา<kbd>Delete</kbd></button>
+  <button data-ctx="merge">ผสานและจัดกึ่งกลาง</button>
+  <button data-ctx="unmerge">ยกเลิกผสานเซลล์</button>`;
+document.body.appendChild(ctx);
+$('#excelGrid').addEventListener('contextmenu', (e) => {
+  const td = e.target.closest('td[data-addr], th[data-col-hdr], th[data-row-hdr]');
+  if (!td) return;
+  e.preventDefault();
+  // Right-click outside the selection selects that cell first.
+  if (td.dataset.addr) {
+    const { r, c } = cellRC(td.dataset.addr);
+    const b = selBox();
+    if (r < b.r1 || r > b.r2 || c < b.c1 || c > b.c2) selectCell(td.dataset.addr);
+  }
+  ctx.hidden = false;
+  const w = ctx.offsetWidth, h = ctx.offsetHeight;
+  ctx.style.left = `${Math.min(e.clientX, window.innerWidth - w - 6)}px`;
+  ctx.style.top = `${Math.min(e.clientY, window.innerHeight - h - 6)}px`;
+});
+window.addEventListener('pointerdown', (e) => { if (!ctx.hidden && !e.target.closest('.kid-ctx')) ctx.hidden = true; }, true);
+ctx.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  ctx.hidden = true;
+  const act = b.dataset.ctx;
+  if (act === 'copy' || act === 'cut') {
+    copySelection(act === 'cut');
+    try { await navigator.clipboard.writeText(kidClip.text); } catch { /* the Kid copy still works inside Kid */ }
+  } else if (act === 'paste') {
+    let text = kidClip?.text || '';
+    try { text = await navigator.clipboard.readText(); } catch { /* use Kid's own copy */ }
+    pasteAt(text);
+  } else if (act === 'insRow') insertRows();
+  else if (act === 'insCol') insertCols();
+  else if (act === 'delRow') deleteRows();
+  else if (act === 'delCol') deleteCols();
+  else if (act === 'clear') clearContents();
+  else if (act === 'merge') mergeSelection('center');
+  else if (act === 'unmerge') mergeSelection('unmerge');
+});
+
 $('#btnAddRow').addEventListener('click', () => { displayRows += 10; renderGrid(); });
 $('#btnAddCol').addEventListener('click', () => { displayCols += 4; renderGrid(); });
 function addSheet() {
@@ -676,7 +1443,8 @@ async function openFromComputer() {
 
 // What was last saved (or opened), to know whether closing needs to ask.
 let savedState = null;
-const stateNow = () => JSON.stringify(workbook);
+// Shown values are worked out again on opening, so only what was typed and set counts.
+const stateNow = () => JSON.stringify(workbook, (k, v) => (k === 'value' ? undefined : v));
 function markSaved() { savedState = stateNow(); }
 
 async function handleOpenFile(file) {
@@ -962,7 +1730,13 @@ window.addEventListener('keydown', (e) => {
     else if (K('F')) { e.preventDefault(); $('#btnFindModal').click(); }
     else if (K('L')) { e.preventDefault(); mutateCell((c) => (c.align = 'left')); }
     else if (K('E')) { e.preventDefault(); mutateCell((c) => (c.align = 'center')); }
-    else if (K('R')) { e.preventDefault(); mutateCell((c) => (c.align = 'right')); }
+    // As in Excel: Ctrl+D fills down and Ctrl+R fills right from the first row or column.
+    else if (K('D')) { e.preventDefault(); fillFromEdge('down'); }
+    else if (K('R')) { e.preventDefault(); fillFromEdge('right'); }
+    else if (K('U')) { e.preventDefault(); const v = !activeCell()?.underline; mutateCell((c) => (c.underline = v)); }
+    else if (K('1', { shift: true })) { e.preventDefault(); mutateCell((c) => (c.num_fmt = '#,##0.00')); }
+    else if (K('5', { shift: true })) { e.preventDefault(); mutateCell((c) => (c.num_fmt = '0%')); }
+    else if (e.code === 'Space' && e.shiftKey === false) { e.preventDefault(); const a = cellRC(selectedAddr); selectedAddr = rcAddr(0, a.c); selEnd = rcAddr(displayRows - 1, a.c); allSelected = false; highlightSelection(); }
     else if (K('Equal') || K('Equal', { shift: true }) || e.code === 'NumpadAdd') { e.preventDefault(); setZoom(zoomPct + 10); }
     else if (K('Minus') || e.code === 'NumpadSubtract') { e.preventDefault(); setZoom(zoomPct - 10); }
     else if (K('0') || e.code === 'Numpad0') { e.preventDefault(); setZoom(100); }
@@ -973,11 +1747,14 @@ window.addEventListener('keydown', (e) => {
   if (activeTag === 'INPUT' || activeTag === 'SELECT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
 
   const cellTd = () => document.querySelector(`#excelGrid td[data-addr="${selectedAddr}"]`);
-  if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); moveSelection('down'); }
-  else if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) { e.preventDefault(); moveSelection('up'); }
-  else if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); moveSelection('right'); }
-  else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); moveSelection('left'); }
-  else if (e.key === 'Delete') { e.preventDefault(); $('#btnClearCell').click(); }
+  const arrows = { ArrowDown: 'down', ArrowUp: 'up', ArrowRight: 'right', ArrowLeft: 'left' };
+  if (arrows[e.key]) { e.preventDefault(); moveSelection(arrows[e.key], e.shiftKey, e.ctrlKey || e.metaKey); }
+  else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); moveSelection('down'); }
+  else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); moveSelection('up'); }
+  else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); moveSelection('right'); }
+  else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); moveSelection('left'); }
+  else if (e.key === 'Home') { e.preventDefault(); selectCell(rcAddr((e.ctrlKey || e.metaKey) ? 0 : cellRC(selectedAddr).r, 0), e.shiftKey); }
+  else if (e.key === 'Delete') { e.preventDefault(); clearContents(); }
   else if (e.key === 'Backspace') { e.preventDefault(); startInlineEdit(cellTd(), ''); }
   else if (e.key === 'F2') { e.preventDefault(); startInlineEdit(cellTd()); }
   else if (e.key.length === 1 && !e.altKey && !e.isComposing) {

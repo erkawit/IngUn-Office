@@ -53,11 +53,12 @@ mod tests {
                 italic: false,
                 color: None,
                 bg: None,
-                align: TextAlign::Left,
+                align: Some(TextAlign::Left),
                 wrap_thai: true,
                 num_fmt: None,
                 font_size: Some(15.0),
                 has_border: true,
+                ..Default::default()
             },
         );
         cells.insert(
@@ -69,11 +70,12 @@ mod tests {
                 italic: false,
                 color: None,
                 bg: None,
-                align: TextAlign::Right,
+                align: Some(TextAlign::Right),
                 wrap_thai: true,
                 num_fmt: None,
                 font_size: Some(15.0),
                 has_border: true,
+                ..Default::default()
             },
         );
         cells.insert(
@@ -85,11 +87,12 @@ mod tests {
                 italic: false,
                 color: None,
                 bg: None,
-                align: TextAlign::Left,
+                align: Some(TextAlign::Left),
                 wrap_thai: true,
                 num_fmt: None,
                 font_size: None,
                 has_border: true,
+                ..Default::default()
             },
         );
         cells.insert(
@@ -101,11 +104,12 @@ mod tests {
                 italic: false,
                 color: None,
                 bg: None,
-                align: TextAlign::Right,
+                align: Some(TextAlign::Right),
                 wrap_thai: false,
                 num_fmt: Some("#,##0.00".into()),
                 font_size: None,
                 has_border: true,
+                ..Default::default()
             },
         );
         let wb = KidWorkbook {
@@ -129,7 +133,15 @@ mod tests {
         };
         let bytes = xlsx::write_xlsx(&wb).expect("write xlsx");
         let read_back = xlsx::read_xlsx(&bytes).expect("read xlsx");
-        assert_eq!(read_back.sheets[0].cells.get("B2").unwrap().value, "459");
+        // Number formats, fonts, alignment and borders come back as they were saved.
+        let b2 = read_back.sheets[0].cells.get("B2").unwrap();
+        assert_eq!(b2.raw, "459");
+        assert_eq!(b2.num_fmt.as_deref(), Some("#,##0.00"));
+        assert_eq!(b2.align, Some(TextAlign::Right));
+        assert!(b2.has_border);
+        let a1 = read_back.sheets[0].cells.get("A1").unwrap();
+        assert!(a1.bold);
+        assert_eq!(a1.font_size, Some(15.0));
         assert_eq!(read_back.sheets[0].cells.get("A1").unwrap().value, "รายการ");
         assert_eq!(read_back.sheets[0].merges.len(), 1);
         assert!(read_back.sheets[0].max_row >= 2);
@@ -287,3 +299,4 @@ mod tests {
         assert!(pricing.trial_active);
     }
 }
+

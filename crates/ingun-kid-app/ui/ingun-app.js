@@ -108,6 +108,30 @@
       return e.code === code && m === mod && !!e.shiftKey === shift && !!e.altKey === alt;
     },
     isMac,
+    /** A yes-or-no question in the app's own window (OK / Cancel). Answers true for OK. */
+    confirm(title, message, okLabel = 'ตกลง') {
+      return new Promise((resolve) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'ingun-ask';
+        wrap.innerHTML = `
+          <div class="ingun-ask-box" role="dialog" aria-modal="true">
+            <h3></h3><p></p>
+            <div class="ingun-ask-btns"><button data-c="ok" class="primary"></button><button data-c="cancel">ยกเลิก</button></div>
+          </div>`;
+        wrap.querySelector('h3').textContent = title;
+        wrap.querySelector('p').textContent = message;
+        wrap.querySelector('[data-c="ok"]').textContent = okLabel;
+        const done = (c) => { wrap.remove(); document.removeEventListener('keydown', onKey, true); resolve(c === 'ok'); };
+        const onKey = (e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done('cancel'); }
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done('ok'); }
+        };
+        wrap.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) done(c); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+        wrap.querySelector('[data-c="ok"]').focus();
+      });
+    },
   };
 
   // ---- Save / Don't Save / Cancel ----------------------------------------------

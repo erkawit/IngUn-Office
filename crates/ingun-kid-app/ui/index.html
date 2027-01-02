@@ -25,7 +25,7 @@
         <button class="snav-btn" data-snav="open">📂 <span>เปิดไฟล์</span></button>
       </nav>
       <div class="start-nav-bottom">
-        <button class="snav-btn sm" id="startBtnFns">ฟังก์ชัน Excel 50+ สูตร</button>
+        <button class="snav-btn sm" id="startBtnFns">ฟังก์ชัน Excel 170+ สูตร</button>
         <button class="snav-btn sm" id="startBtnShortcuts">คีย์ลัดทั้งหมด</button>
       </div>
     </aside>
@@ -106,7 +106,7 @@
       <button class="rtab active" data-tab="home" title="หน้าแรก — จัดแบบอักษร การจัดแนว ตัวเลข ผสานเซลล์ และเส้นขอบ">หน้าแรก</button>
       <button class="rtab" data-tab="insert" title="แทรก — เพิ่มแถว คอลัมน์ แผ่นงาน และตารางสรุป">แทรก</button>
       <button class="rtab" data-tab="layout" title="เค้าโครงหน้ากระดาษ — ระยะขอบ ซ้าย/ขวา/บน/ล่าง และไม้บรรทัด">เค้าโครงหน้า</button>
-      <button class="rtab" data-tab="formulas" title="สูตร — คลังฟังก์ชัน Excel กว่า 50 สูตร รวม BAHTTEXT">สูตร (50+)</button>
+      <button class="rtab" data-tab="formulas" title="สูตร — คลังฟังก์ชัน Excel กว่า 170 สูตร รวม BAHTTEXT">สูตร (170+)</button>
       <button class="rtab" data-tab="data" title="ข้อมูล & SQL — นำเข้า/ส่งออกฐานข้อมูล SQL และเรียงลำดับข้อมูล">ข้อมูล &amp; SQL</button>
       <button class="rtab" data-tab="view" title="มุมมอง — แสดง/ซ่อนไม้บรรทัด เส้นตาราง และย่อ/ขยาย">มุมมอง</button>
       <button class="rtab" data-tab="help" title="วิธีใช้ — ดูรายการคีย์ลัดและคู่มือสูตรคำนวณ">วิธีใช้</button>
@@ -162,12 +162,21 @@
             <div class="rg-row">
               <button class="rbtn-ico" data-align="left" title="จัดชิดซ้าย (⌘L / Ctrl+L)">≡L</button>
               <button class="rbtn-ico" data-align="center" title="จัดกึ่งกลาง (⌘E / Ctrl+E)">≡C</button>
-              <button class="rbtn-ico" data-align="right" title="จัดชิดขวา (⌘R / Ctrl+R)">≡R</button>
-              <button class="rbtn-chip" id="btnWrapThai" title="ตัดคำไทยอัตโนมัติ (Wrap Text) — ตัดข้อความหลายบรรทัดในเซลล์">ตัดคำไทย</button>
+              <button class="rbtn-ico" data-align="right" title="จัดชิดขวา">≡R</button>
+              <button class="rbtn-ico" data-valign="top" title="จัดชิดด้านบนของเซลล์">⤒</button>
+              <button class="rbtn-ico" data-valign="center" title="จัดกึ่งกลางแนวตั้ง">⬍</button>
+              <button class="rbtn-ico" data-valign="bottom" title="จัดชิดด้านล่างของเซลล์ (ค่าเริ่มต้นแบบ Excel)">⤓</button>
             </div>
             <div class="rg-row">
-              <button class="rbtn-chip" id="btnMergeRight" title="ผสานเซลล์ทางขวา — ผสานเซลล์ที่เลือกเข้ากับเซลล์ด้านขวา">ผสานขวา ⇥</button>
-              <button class="rbtn-chip" id="btnUnmerge" title="ยกเลิกผสานเซลล์ — แยกเซลล์ที่ผสานกลับเป็นเซลล์ปกติ">แยกผสาน</button>
+              <button class="rbtn-chip" id="btnWrapThai" title="ตัดคำไทยอัตโนมัติ (Wrap Text) — ตัดข้อความหลายบรรทัดในเซลล์">ตัดคำไทย</button>
+              <span class="split-btn">
+                <button class="rbtn-chip" id="btnMergeCenter" title="ผสานและจัดกึ่งกลาง (Merge &amp; Center) — ผสานเซลล์ที่เลือกเป็นเซลล์เดียวและจัดข้อความกึ่งกลาง กดอีกครั้งเพื่อยกเลิก">ผสานและจัดกึ่งกลาง</button><button class="rbtn-chip split-arrow" id="btnMergeMenu" title="ตัวเลือกการผสานเซลล์อื่น ๆ" aria-haspopup="menu">▾</button>
+              </span>
+              <div class="kid-pop" id="mergeMenu" hidden role="menu">
+                <button id="btnMergeAcross" role="menuitem" title="ผสานเซลล์ที่เลือกแยกทีละแถว">ผสานตามแถว</button>
+                <button id="btnMergeCells" role="menuitem" title="ผสานโดยไม่เปลี่ยนการจัดข้อความ">ผสานเซลล์</button>
+                <button id="btnUnmerge" role="menuitem" title="แยกเซลล์ที่ผสานกลับเป็นเซลล์ปกติ">ยกเลิกผสานเซลล์</button>
+              </div>
             </div>
           </div>
           <div class="rg-label">การจัดแนว &amp; ผสาน</div>
@@ -178,7 +187,10 @@
             <div class="rg-row">
               <button class="rbtn-chip" id="btnFmtComma" title="รูปแบบบัญชี #,##0.00 — คั่นหลักพันและทศนิยม 2 ตำแหน่ง">#,##0.00</button>
               <button class="rbtn-chip" id="btnFmtInt" title="จำนวนเต็ม #,##0 — คั่นหลักพันไม่มีทศนิยม">#,##0</button>
-              <button class="rbtn-chip" id="btnFmtPct" title="เปอร์เซ็นต์ (%) — แสดงค่าเป็นร้อยละ">%</button>
+              <button class="rbtn-chip" id="btnFmtPct" title="เปอร์เซ็นต์ (%) — แสดงค่าเป็นร้อยละ (Ctrl+Shift+5)">%</button>
+              <button class="rbtn-chip" id="btnDecMore" title="เพิ่มทศนิยม — แสดงทศนิยมเพิ่มอีกหนึ่งตำแหน่ง">.0→.00</button>
+              <button class="rbtn-chip" id="btnDecLess" title="ลดทศนิยม — แสดงทศนิยมน้อยลงหนึ่งตำแหน่ง">.00→.0</button>
+              <button class="rbtn-chip" id="btnFmtGeneral" title="ทั่วไป (General) — ล้างรูปแบบตัวเลข">ทั่วไป</button>
             </div>
             <div class="rg-row">
               <button class="rbtn-chip" id="btnFmtBaht" title="แปลงตัวเลขเป็นคำอ่านเงินบาทไทย (=BAHTTEXT)">บาทไทย (BAHTTEXT)</button>
@@ -307,7 +319,7 @@
         <div class="ruler-v-wrap" id="kidVRulerWrap">
           <div class="ruler-v" id="kidVRuler"></div>
         </div>
-        <main class="grid-wrap" id="gridWrap">
+        <main class="grid-wrap" id="gridWrap" tabindex="-1">
           <table class="excel-grid" id="excelGrid"></table>
         </main>
       </div>

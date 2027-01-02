@@ -368,7 +368,7 @@ impl Default for KeanDocument {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct KidCell {
     pub raw: String,
     pub value: String,
@@ -380,8 +380,9 @@ pub struct KidCell {
     pub color: Option<String>,
     #[serde(default)]
     pub bg: Option<String>,
+    /// None is Excel's General alignment: numbers right, text left.
     #[serde(default)]
-    pub align: TextAlign,
+    pub align: Option<TextAlign>,
     #[serde(default)]
     pub wrap_thai: bool,
     #[serde(default)]
@@ -390,6 +391,13 @@ pub struct KidCell {
     pub font_size: Option<f32>,
     #[serde(default)]
     pub has_border: bool,
+    /// top, center or bottom (None is Excel's default, bottom).
+    #[serde(default)]
+    pub valign: Option<String>,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub font_family: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
